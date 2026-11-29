@@ -219,8 +219,21 @@ thread_local! {
     static BROWSE_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// Modrinth project ids of what the opened instance already has (resolved rows only).
+fn installed_ids() -> HashSet<String> {
+    INSTALLED.with(|i| i.borrow().iter().filter(|r| !r.id.is_empty()).map(|r| r.id.to_string()).collect())
+}
+
 fn set_installed(ui: &AppWindow, rows: Vec<Row>) {
     INSTALLED.with(|i| *i.borrow_mut() = rows);
+    // browse rows show INSTALLED instead of DOWNLOAD for projects the instance already has
+    let ids = installed_ids();
+    let m = ui.global::<Backend>().get_browse_rows();
+    for n in 0..m.row_count() {
+        if let Some(mut r) = m.row_data(n) {
+            if !r.busy && !r.id.is_empty() && ids.contains(r.id.as_str()) && !r.on { r.on = true; m.set_row_data(n, r); }
+        }
+    }
     filter_installed(ui);
 }
 
@@ -307,7 +320,8 @@ pub fn spawn_browse(weak: slint::Weak<AppWindow>, sh: Arc<Shared>, ver: String, 
                     if BROWSE_GEN.with(|g| g.get()) != gen { return; }
                     let b = ui.global::<Backend>();
                     b.set_browse_loading(false);
-                    b.set_browse_rows(ModelRc::new(VecModel::from(prows.iter().map(to_row).collect::<Vec<_>>())));
+                    let have = installed_ids();
+                    b.set_browse_rows(ModelRc::new(VecModel::from(prows.iter().map(|p| { let mut r = to_row(p); r.on = have.contains(&p.id); r }).collect::<Vec<_>>())));
                 });
                 // version chips + icons, 6 at a time
                 let queue = Arc::new(std::sync::Mutex::new(hits.into_iter().collect::<std::collections::VecDeque<_>>()));
