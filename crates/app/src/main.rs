@@ -149,6 +149,7 @@ fn category_slug(kind: i32, idx: i32) -> String {
 /// Indices of the profiles listed on the Play page (every instance, modpacks included; search text; sort 0 last
 /// played, 1 name, 2 playtime, 3 created) and the Home order (last played first).
 pub(crate) fn refilter(ui: &AppWindow) {
+    refresh_recent(ui);
     let b = ui.global::<Backend>();
     let (q, sort, filter) = (b.get_inst_query().trim().to_lowercase(), b.get_inst_sort(), b.get_inst_filter());
     let all: Vec<Inst> = b.get_instances().iter().collect();
@@ -211,6 +212,16 @@ pub(crate) fn refilter(ui: &AppWindow) {
 }
 
 /// Update one instance row by name (UI thread), then save.
+/// Home's "Jump back in" strip: up to three instances played most recently, the launch target left out.
+pub(crate) fn refresh_recent(ui: &AppWindow) {
+    let b = ui.global::<Backend>();
+    let active = b.get_active_inst();
+    let mut l: Vec<(i32, i64)> = b.get_instances().iter().enumerate().filter(|(n, i)| *n as i32 != active && i.last_ts > 0).map(|(n, i)| (n as i32, i.last_ts as i64)).collect();
+    l.sort_by(|a, b| b.1.cmp(&a.1));
+    let ids: Vec<i32> = l.into_iter().take(3).map(|(n, _)| n).collect();
+    if b.get_jump().iter().collect::<Vec<_>>() != ids { b.set_jump(ModelRc::new(VecModel::from(ids))); }
+}
+
 fn edit_inst(ui: &AppWindow, sh: &Shared, name: &str, f: impl FnOnce(&mut Inst)) {
     let m = ui.global::<Backend>().get_instances();
     if let Some(n) = m.iter().position(|i| i.name == name) {
@@ -868,6 +879,7 @@ fn main() -> Result<(), slint::PlatformError> {
     backend.set_instances(ModelRc::from(insts.clone()));
     // the launch target starts on the instance played most recently
     if let Some((n, _)) = insts.iter().enumerate().filter(|(_, i)| i.last_ts > 0).max_by_key(|(_, i)| i.last_ts) { backend.set_active_inst(n as i32); }
+    refresh_recent(&ui);
     // Modrinth search / installed list / detail drawer / install
     {
         let (weak, insts, sh) = (ui.as_weak(), insts.clone(), shared.clone());
@@ -883,6 +895,8 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (weak, insts, sh) = (ui.as_weak(), insts.clone(), shared.clone());
         backend.on_refresh_installed(move || { if let Some(ui) = weak.upgrade() { mods::refresh_installed(&ui, &sh, &insts); } });
+        let w2 = ui.as_weak();
+        backend.on_refresh_recent(move || if let Some(ui) = w2.upgrade() { refresh_recent(&ui) });
     }
     {
         let (weak, insts, sh) = (ui.as_weak(), insts.clone(), shared.clone());

@@ -389,6 +389,28 @@ mod tests {
         assert!(v["themes"]["Blocky"].as_str().unwrap().ends_with("blocky"));
     }
 
+    /// WCAG relative luminance / contrast of two opaque colours.
+    fn contrast(a: u32, b: u32) -> f32 {
+        let lum = |c: u32| {
+            let f = |v: f32| { let v = v / 255.0; if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } };
+            0.2126 * f(ch(c, 16)) + 0.7152 * f(ch(c, 8)) + 0.0722 * f(ch(c, 0))
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn readable_text_in_every_opaque_theme() {
+        // body text (tx) on panels and secondary text (dim) on cards meet WCAG AA (4.5:1); glass is judged over its
+        // veil in snapshots instead (its plates are see-through)
+        for d in builtins().iter().filter(|d| d.style != Style::Glass) {
+            let p = palette(d).c;
+            let (s1, s2) = (p[1] & 0xFFFFFF, p[2] & 0xFFFFFF);
+            assert!(contrast(p[6] & 0xFFFFFF, s1) >= 7.0, "{}: text on panels {}", d.name, contrast(p[6] & 0xFFFFFF, s1));
+            assert!(contrast(p[7] & 0xFFFFFF, s2) >= 4.5, "{}: dim text on cards {}", d.name, contrast(p[7] & 0xFFFFFF, s2));
+        }
+    }
+
     #[test]
     fn styles() {
         let list = builtins();

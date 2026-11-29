@@ -274,6 +274,9 @@ export global Backend {
     in-out property <int> lp-corners: 1;
     in-out property <int> lp-text: 0;
     callback open-themes();
+    // Home's "Jump back in": indices into instances, most recent first, the launch target left out (main.rs refresh_recent)
+    in-out property <[int]> jump;
+    callback refresh-recent();
     // Settings > Java: one row per major version; pick a java(w).exe or go back to automatic
     in-out property <[JavaRt]> javas;
     callback java-pick(int);
