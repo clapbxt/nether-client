@@ -1733,6 +1733,11 @@ java.lang.OutOfMemoryError: Java heap space
                 }
             });
         }
+        // NC_SNAP_SECTION=n: Settings opens scrolled to section n (4 = Personalization)
+        if let Some(n) = std::env::var("NC_SNAP_SECTION").ok().and_then(|n| n.parse::<i32>().ok()) {
+            let w = ui.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(400), move || if let Some(ui) = w.upgrade() { ui.global::<Backend>().set_settings_goto(n); });
+        }
         // NC_SNAP_LOOK=theme,accent,text[,corners]: preview a look without saving it (theme by name, accent 0-4 or #hex)
         if let Ok(s) = std::env::var("NC_SNAP_LOOK") {
             let f: Vec<&str> = s.split(',').collect();
