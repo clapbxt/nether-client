@@ -197,11 +197,15 @@ export component Btn inherits Rectangle {
     background: root.solid
         ? (ta.pressed ? root.fill.darker(0.12) : (ta.has-hover ? root.fill.brighter(0.12) : root.fill))
         : (ta.pressed ? Theme.s3 : (ta.has-hover ? (root.danger ? Theme.bad.with-alpha(0.14) : Theme.s3) : Theme.s2));
-    drop-shadow-offset-y: root.solid && !ta.pressed ? 2px : 0px;
-    drop-shadow-color: root.fill.darker(0.45);
+    // the lip: Theme.bevel under solid buttons (blocky gives quiet ones half of it); neon swaps it for an accent glow
+    drop-shadow-offset-y: ta.pressed ? 0px : (root.solid ? Theme.bevel : (Theme.square ? Theme.bevel / 2 : 0px));
+    drop-shadow-blur: root.solid ? Theme.glow * 16px : 0px;
+    drop-shadow-color: root.solid ? (Theme.glow > 0 ? root.fill.with-alpha(0.65) : root.fill.darker(0.45)) : Theme.shade;
     border-width: 1px;
     border-color: root.solid ? transparent : (root.danger ? (ta.has-hover ? Theme.bad : Theme.bad.with-alpha(0.4)) : (ta.has-hover ? Theme.ln2 : Theme.ln));
     animate background, border-color { duration: Theme.fast; }
+    // specular / lit top edge (glass, blocky)
+    Rectangle { y: 0px; height: 1px; x: root.border-radius; width: parent.width - 2 * root.border-radius; background: Theme.rim; }
     property <color> fg: root.solid ? white : (root.danger ? Theme.bad : Theme.tx);
     property <length> cw: t.preferred-width + (root.icon == "" ? 0px : 22px);
     if root.icon != "": Icon { x: (parent.width - root.cw) / 2; y: (parent.height - 12px) / 2 + (ta.pressed ? 1px : 0px); d: root.icon; tint: root.fg; solid: root.icon == Ico.play; }
@@ -229,8 +233,9 @@ export component PlayButton inherits Rectangle {
     background: !root.enabled ? Theme.s3 : (ta.pressed ? Theme.press : (ta.has-hover ? Theme.red.brighter(0.1) : Theme.red));
     animate background { duration: Theme.fast; }
     // the bevel lip (Minecraft button edge): pressing seats the slab onto it
-    drop-shadow-offset-y: root.enabled && !ta.pressed ? 4px : 0px;
-    drop-shadow-color: root.enabled ? Theme.red.darker(0.5) : transparent;
+    drop-shadow-offset-y: root.enabled && !ta.pressed ? Theme.bevel * 2 : 0px;
+    drop-shadow-blur: root.enabled ? Theme.glow * 24px : 0px;
+    drop-shadow-color: !root.enabled ? transparent : (Theme.glow > 0 ? Theme.red.with-alpha(0.7) : Theme.red.darker(0.5));
     // a light top edge, like a lit block face
     Rectangle { y: 0px; height: 1px; x: root.border-radius; width: parent.width - 2 * root.border-radius; background: #ffffff40; visible: root.enabled; }
     HorizontalLayout {
@@ -345,13 +350,15 @@ export component Toggle inherits Rectangle {
     in-out property <bool> on;
     in property <bool> enabled: true;
     callback toggled(bool);
-    width: 36px; height: 20px; border-radius: 10px;
+    width: 36px; height: 20px; border-radius: Theme.square ? 0px : 10px;
     background: root.on ? Theme.red : Theme.s3;
+    drop-shadow-blur: root.on ? Theme.glow * 12px : 0px;
+    drop-shadow-color: Theme.red.with-alpha(0.6);
     border-width: 1px;
     border-color: root.on ? Theme.red : (ta.has-hover ? Theme.mut : Theme.ln2);
     animate background, border-color { duration: Theme.mid; }
     Rectangle {
-        x: root.on ? 18px : 2px; y: 2px; width: 14px; height: 14px; border-radius: 7px; background: root.on ? white : Theme.dim;
+        x: root.on ? 18px : 2px; y: 2px; width: 14px; height: 14px; border-radius: Theme.square ? 0px : 7px; background: root.on ? white : Theme.dim;
         drop-shadow-blur: 2px; drop-shadow-offset-y: 1px; drop-shadow-color: #00000040;
         animate x { duration: Theme.mid; easing: ease-out-quint; }
         animate background { duration: Theme.mid; }
@@ -658,9 +665,12 @@ export component Pill inherits Rectangle {
     callback clicked();
     height: 30px;
     width: (root.icon == "" ? 14px : 36px) + lt.preferred-width + (root.count == "" ? 14px : ct.preferred-width + 22px);
-    border-radius: 6px;
+    border-radius: Theme.rp;
     background: root.on ? Theme.red : (ta.has-hover ? Theme.s3 : Theme.s2);
     animate background { duration: Theme.fast; }
+    drop-shadow-blur: root.on ? Theme.glow * 14px : 0px;
+    drop-shadow-color: Theme.red.with-alpha(0.6);
+    Rectangle { y: 0px; height: 1px; x: root.border-radius; width: parent.width - 2 * root.border-radius; background: Theme.rim; }
     property <color> fg: root.on ? white : (ta.has-hover ? Theme.tx : Theme.dim);
     if root.icon != "": Icon { x: 14px; y: 9px; d: root.icon; tint: root.fg; }
     lt := Text { x: root.icon == "" ? 14px : 36px; height: parent.height; text: root.text; color: root.fg; font-family: Theme.ui; font-size: 13px * Theme.ts; font-weight: 600; vertical-alignment: center; }
@@ -678,7 +688,7 @@ export component SubTabs inherits Rectangle {
         alignment: start; spacing: 4px;
         for it[i] in root.items: Rectangle {
             min-width: lt.preferred-width + 28px; horizontal-stretch: 0;
-            border-radius: 6px;
+            border-radius: Theme.rp;
             background: root.current == i ? Theme.s3 : (t.has-hover ? Theme.hov : transparent);
             animate background { duration: Theme.fast; }
             lt := Text { text: it; color: root.current == i ? Theme.tx : (t.has-hover ? Theme.tx : Theme.dim); font-family: Theme.ui; font-size: 14px * Theme.ts; font-weight: root.current == i ? 600 : 500; horizontal-alignment: center; vertical-alignment: center; }
@@ -713,7 +723,7 @@ export component QuietBtn inherits Rectangle {
     in property <string> d;
     in property <string> tip;
     callback clicked();
-    width: 32px; height: 32px; border-radius: 5px;
+    width: 32px; height: 32px; border-radius: Theme.r1;
     background: ta.pressed ? Theme.s3 : (ta.has-hover ? Theme.hov : transparent);
     animate background { duration: Theme.fast; }
     Icon { x: (parent.width - 12px) / 2; y: (parent.height - 12px) / 2; d: root.d; tint: ta.has-hover ? Theme.tx : Theme.mut; }
@@ -731,8 +741,10 @@ export component QuietBtn inherits Rectangle {
 // The in-game on / off pill (30 x 17), as a picture: the row around it takes the click.
 export component MiniPill inherits Rectangle {
     in property <bool> on;
-    width: 30px; height: 17px; border-radius: 8.5px;
+    width: 30px; height: 17px; border-radius: Theme.square ? 0px : 8.5px;
     background: root.on ? Theme.red : Theme.s3;
+    drop-shadow-blur: root.on ? Theme.glow * 10px : 0px;
+    drop-shadow-color: Theme.red.with-alpha(0.6);
     animate background { duration: Theme.mid; }
     Rectangle { x: root.on ? 16px : 3px; y: 3px; width: 11px; height: 11px; border-radius: 5.5px; background: root.on ? white : Theme.dim; animate x { duration: Theme.mid; easing: ease-out-quint; } }
 }

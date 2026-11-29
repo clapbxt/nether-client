@@ -178,14 +178,18 @@ export component AppWindow inherits Window {
         background: @linear-gradient(155deg, Theme.bg-top 0%, Theme.bg 55%);
         clip: true;
 
-        // glass themes: a faint accent aura in the top-right corner gives the see-through panels something to show
+        // glass style: the blurred wallpaper behind every page, under a veil so text stays readable
+        if Theme.wall-on: Image { width: root.W; height: root.H; source: Theme.wall; image-fit: cover; image-rendering: Theme.wall-px ? ImageRendering.pixelated : ImageRendering.smooth; }
+        if Theme.wall-on: Rectangle { background: Theme.veil; }
+
+        // a faint accent aura in the top-right corner gives the see-through panels something to show
         if Theme.aura > 0: Rectangle {
             x: root.W - 900px; y: -520px; width: 1400px; height: 1100px;
             background: @radial-gradient(circle, Theme.red.with-alpha(Theme.aura) 0%, transparent 70%);
         }
 
         // ambient: the launch target's wallpaper, faint, behind the top of every page (the user's world instead of a black void)
-        if root.tab != 0 && root.tab != 6 && root.has-inst && Backend.instances[root.ai].has-cover: Rectangle {
+        if !Theme.wall-on && root.tab != 0 && root.tab != 6 && root.has-inst && Backend.instances[root.ai].has-cover: Rectangle {
             x: root.rail; y: root.top; width: root.W - root.rail; height: 360px; clip: true; opacity: 0.18; cache-rendering-hint: true;
             Image { width: parent.width; height: parent.height; source: Backend.instances[root.ai].cover-img; image-fit: cover; }
             Rectangle { background: @linear-gradient(180deg, Theme.bg.with-alpha(0.2) 0%, Theme.bg 100%); }

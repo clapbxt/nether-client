@@ -31,7 +31,24 @@ export global Theme {
     in-out property <length> r1: 5px;
     in-out property <length> r2: 8px;
     in-out property <length> r3: 12px;
-    // kept for old call sites: no square theme since v8
+    // style (design v9, look.rs): 0 solid, 1 glass (translucent surfaces over a blurred wallpaper, specular rim),
+    // 2 blocky (square, pixel buttons, deep bevel), 3 neon (accent glow)
+    in-out property <int> style: 0;
+    // bevel lip under solid buttons (PLAY gets twice this); 0 = flat
+    in-out property <length> bevel: 2px;
+    // accent glow around solid buttons, on pills and switches (0 none .. 1 full)
+    in-out property <float> glow: 0;
+    // pills, sub-tabs and small plates: 6 px normally, capsules in glass, square in blocky
+    in-out property <length> rp: 6px;
+    // the light rim on the top edge of buttons and panels (specular highlight in glass; transparent = none)
+    in-out property <color> rim: transparent;
+    // stage wallpaper behind every page (glass): a pre-blurred image, and how strongly it is veiled
+    in-out property <bool> wall-on: false;
+    in-out property <image> wall;
+    // blocky: the wallpaper is pixel art, scaled up without smoothing
+    in-out property <bool> wall-px: false;
+    in-out property <color> veil: #00000000;
+    // kept for old call sites: square = blocky
     in-out property <bool> square: false;
     in-out property <bool> light: false;
     // accent, fire by default (Settings > Personalization swaps it): base, bright, deep,
