@@ -1,10 +1,10 @@
 # Release build of the launcher and its setup on Windows, uploaded as a workflow artifact (download it from the run's
-# Summary page). Runs on pull requests that touch the launcher, on main, and by hand. Nate's own tools/release.ps1
+# Summary page). Runs on pull requests that touch the launcher, on pushes to main and claude/* branches, and by hand. Nate's own tools/release.ps1
 # still makes signed public releases; this is the build anyone can test.
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
   pull_request:
     paths: ["crates/**", "Cargo.toml", "Cargo.lock", "client.lock", ".github/workflows/build.yml"]
   workflow_dispatch:
