@@ -92,3 +92,14 @@ pub fn system_ram_mb() -> u64 {
     }
     0
 }
+
+/// Hand the process's resident pages back to the OS (the launcher went to the tray). Windows: SetProcessWorkingSetSize
+/// with (-1, -1) empties the working set, so Task Manager shows a few MB; touched pages come back from the standby list
+/// (RAM, not disk) when the window opens again. Elsewhere: nothing.
+pub fn trim_memory() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}

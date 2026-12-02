@@ -1809,6 +1809,11 @@ java.lang.OutOfMemoryError: Java heap space
         dropped: |files| with_app(|ui, sh| drop::dropped(ui, sh, files)),
         activated: skin::wake,
     });
+    // NC_DEV_HIDE_AFTER=secs (dev builds): hide the window like the tray does, without a tray icon (memory measurements)
+    if let Some(secs) = std::env::var("NC_DEV_HIDE_AFTER").ok().filter(|_| cfg!(feature = "dev")).and_then(|s| s.parse::<u64>().ok()) {
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_secs(secs), move || if let Some(ui) = w.upgrade() { let _ = ui.hide(); prefs::went_to_tray(); });
+    }
     // keep running while hidden in the tray; quit explicitly
     ui.show()?;
     // the native window only exists once the event loop runs: style it from there (retry until it does)

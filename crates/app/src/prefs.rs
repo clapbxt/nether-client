@@ -157,6 +157,16 @@ pub fn hide_to_tray(ui: &AppWindow, paths: &Paths) {
     });
     TRAY_UI.with(|w| *w.borrow_mut() = Some(ui.as_weak()));
     let _ = ui.hide();
+    went_to_tray();
+}
+
+/// The window is hidden: once it has let go of its frame buffers, give freed memory back to the OS and empty the working
+/// set, so the launcher sits in the tray at a few MB. Everything comes back on its own when the window shows again.
+pub fn went_to_tray() {
+    slint::Timer::single_shot(std::time::Duration::from_millis(400), || {
+        crate::alloc::release();
+        nether_core::platform::trim_memory();
+    });
 }
 
 /// Bring the window back (from the tray or minimized) and to the front.

@@ -33,7 +33,7 @@ pub mod snapshot;
 pub mod ugc;
 
 pub use nether_auth as auth;
-pub use nether_common::{paths, store, trash, Progress, Session};
+pub use nether_common::{paths, platform, store, trash, Progress, Session};
 pub use nether_net::{download, net, update};
 pub use nether_game::{fabric, forge, gamesettings, java, mojang, optifine, rpacks, versions};
 pub use nether_social::{cosmetics, p2p, party, party_net, preview, skins};
