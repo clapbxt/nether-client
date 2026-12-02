@@ -1277,6 +1277,8 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (weak, sh) = (ui.as_weak(), shared.clone());
         backend.on_cover_for(move |v| if let Some(ui) = weak.upgrade() { artui::cover_for(&ui, &sh, v.to_string()) });
+        let (weak, sh) = (ui.as_weak(), shared.clone());
+        backend.on_load_covers(move || if let Some(ui) = weak.upgrade() { artui::load_covers(&ui, &sh) });
     }
     {
         let (weak, sh) = (ui.as_weak(), shared.clone());
