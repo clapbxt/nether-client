@@ -219,7 +219,7 @@ pub fn init(ui: &AppWindow, sh: Arc<Shared>) {
             if signed != was_signed { was_signed = signed; ui_do(&weak, move |ui| { ui.global::<Friends>().set_ready(signed); }); }
             let game = !sh.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
             let every = if game { 45 } else { 90 };
-            if tick % 4 == 1 || last_sync.is_none() { me = presence(&sh); }
+            if tick % 4 == 1 || last_sync.is_none() || !game { me = presence(&sh); }
             let changed = with(|s| s.me != me);
             if signed && (changed || last_sync.is_none_or(|t| t.elapsed() >= Duration::from_secs(every))) {
                 last_sync = Some(Instant::now());
@@ -227,10 +227,12 @@ pub fn init(ui: &AppWindow, sh: Arc<Shared>) {
             }
             let text = game_state().to_string();
             if text != last_text && nether_core::store::write_atomic(&d.join("state.json"), text.as_bytes()).is_ok() { last_text = text; }
-            // sleep 1 s (game requests are picked up fast) unless woken
+            // sleep 1 s while a game runs (its requests are picked up fast), 15 s otherwise (nothing writes requests then;
+            // sign-ins, party changes and the friends page wake the loop at once), unless woken
+            let nap = if game { Duration::from_secs(1) } else { Duration::from_secs(15) };
             let (m, cv) = &WAKE;
             let g = m.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut g, _) = cv.wait_timeout_while(g, Duration::from_secs(1), |w| !*w).unwrap_or_else(|e| e.into_inner());
+            let (mut g, _) = cv.wait_timeout_while(g, nap, |w| !*w).unwrap_or_else(|e| e.into_inner());
             if *g { last_sync = None; }
             *g = false;
         }

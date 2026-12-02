@@ -468,7 +468,9 @@ pub fn watch(ui: &AppWindow, sh: Arc<Shared>) {
     std::thread::spawn(move || {
         let f = sh.paths.root.join("client").join("wardrobe").join("request.json");
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
+            // only a running game writes requests: look every 1.5 s then, every 10 s otherwise
+            let game = !sh.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+            std::thread::sleep(std::time::Duration::from_millis(if game { 1500 } else { 10_000 }));
             let Ok(bytes) = std::fs::read(&f) else { continue };
             let _ = std::fs::remove_file(&f);
             let Ok(req) = serde_json::from_slice::<Value>(&bytes) else { continue };

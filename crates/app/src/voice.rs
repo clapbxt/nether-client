@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -84,7 +84,7 @@ struct SpeakerSlot(Speaker);
 
 /// The voice engine. Cheap to clone; threads stop with [`Voice::stop`].
 #[derive(Clone)]
-pub struct Voice { s: Arc<Mutex<Shared>>, run: Arc<AtomicBool>, broken: Arc<AtomicBool> }
+pub struct Voice { s: Arc<Mutex<Shared>>, run: Arc<AtomicBool>, broken: Arc<AtomicBool>, wake: Arc<Condvar> }
 
 fn lock(m: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -123,7 +123,7 @@ impl Resample {
 
 impl Voice {
     pub fn start(cfg: Cfg) -> Voice {
-        let v = Voice { s: Arc::new(Mutex::new(Shared { cfg, dirty: true, ..Default::default() })), run: Arc::new(AtomicBool::new(true)), broken: Arc::new(AtomicBool::new(false)) };
+        let v = Voice { s: Arc::new(Mutex::new(Shared { cfg, dirty: true, ..Default::default() })), run: Arc::new(AtomicBool::new(true)), broken: Arc::new(AtomicBool::new(false)), wake: Arc::new(Condvar::new()) };
         // tests drive `mix` themselves and never open this PC's sound devices
         if cfg!(test) { return v; }
         let v2 = v.clone();
@@ -144,11 +144,13 @@ impl Voice {
         s.cfg.mode = s.cfg.mode.min(2);
         if old.input != s.cfg.input || old.output != s.cfg.output || (old.mode == 0) != (s.cfg.mode == 0) { s.dirty = true; }
         if s.cfg.mode == 0 { s.ptt = false; s.test = false; }
+        drop(s);
+        self.wake.notify_all();
     }
     pub fn ptt(&self, down: bool) { lock(&self.s).ptt = down; }
     /// Open the devices only while there is someone to talk to (or a mic test).
-    pub fn set_active(&self, on: bool) { let mut s = lock(&self.s); if s.active != on { s.active = on; s.dirty = true; } }
-    pub fn test(&self, on: bool) { let mut s = lock(&self.s); let t = on && s.cfg.mode != 0; if s.test != t { s.test = t; s.dirty = true; } }
+    pub fn set_active(&self, on: bool) { let mut s = lock(&self.s); if s.active != on { s.active = on; s.dirty = true; self.wake.notify_all(); } }
+    pub fn test(&self, on: bool) { let mut s = lock(&self.s); let t = on && s.cfg.mode != 0; if s.test != t { s.test = t; s.dirty = true; self.wake.notify_all(); } }
     pub fn testing(&self) -> bool { lock(&self.s).test }
     pub fn member_volume(&self, sid: u16, v: f32) { lock(&self.s).vol.insert(sid, v.clamp(0.0, 2.0)); }
     pub fn member_mute(&self, sid: u16, on: bool) { let mut s = lock(&self.s); if on { s.muted.insert(sid); } else { s.muted.remove(&sid); } }
@@ -212,8 +214,10 @@ impl Voice {
             let (dirty, cfg, live) = { let mut s = lock(&self.s); let d = s.dirty; s.dirty = false; (d, s.cfg.clone(), s.active || s.test) };
             if !live {
                 if input.is_some() || output.is_some() { drop(input.take()); drop(output.take()); }
-                { let mut s = lock(&self.s); s.level = 0.0; s.sending = false; s.cap.clear(); s.out.clear(); s.err_in.clear(); s.err_out.clear(); s.dirty = true; }
-                std::thread::sleep(Duration::from_millis(150));
+                let mut s = lock(&self.s);
+                s.level = 0.0; s.sending = false; s.cap.clear(); s.out.clear(); s.err_in.clear(); s.err_out.clear(); s.dirty = true;
+                // nobody to talk to: sleep until set_active / test wakes us (no 150 ms polling while idle)
+                let _ = self.wake.wait_timeout_while(s, Duration::from_secs(60), |s| !(s.active || s.test));
                 continue;
             }
             let broken = self.broken.swap(false, Ordering::SeqCst);
@@ -416,7 +420,7 @@ mod tests {
     fn opus_round_trip_and_jitter() {
         let mut e = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).unwrap();
         e.set_bitrate(Bitrate::BitsPerSecond(NonZeroU32::new(24_000).unwrap()));
-        let v = Voice { s: Arc::new(Mutex::new(Shared { cfg: Cfg { volume: 1.0, ..Default::default() }, ..Default::default() })), run: Arc::new(AtomicBool::new(false)), broken: Arc::new(AtomicBool::new(false)) };
+        let v = Voice { s: Arc::new(Mutex::new(Shared { cfg: Cfg { volume: 1.0, ..Default::default() }, ..Default::default() })), run: Arc::new(AtomicBool::new(false)), broken: Arc::new(AtomicBool::new(false)), wake: Arc::new(Condvar::new()) };
         let tone: Vec<f32> = (0..FRAME).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
         // frames arrive out of order; one is lost
         let mut pkts = vec![];

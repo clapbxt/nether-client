@@ -393,6 +393,7 @@ fn show_accounts(ui: &AppWindow, sh: &Shared) {
 /// Apply a restored or new login: session, skin, account list, chip. Worker thread.
 fn apply_login(weak: &slint::Weak<AppWindow>, sh: &Arc<Shared>, login: auth::McLogin, offline: bool, toast: bool) {
     *sh.session.lock().unwrap() = Some(login.session.clone());
+    friends::poke(); // the friends loop notices the account now, not at its next idle check
     if offline { skin::load_cached(weak.clone(), sh.clone()); } else { skin::load(weak.clone(), sh.clone(), login.profile.skins.clone(), login.profile.capes.clone()); }
     let (name, sh2) = (login.profile.name.clone(), sh.clone());
     ui_do(weak, move |ui| {
@@ -412,6 +413,7 @@ fn start_restore(weak: slint::Weak<AppWindow>, sh: Arc<Shared>, toast: bool) {
         Err(e) => {
             let msg = e.to_string();
             *sh.session.lock().unwrap() = None;
+            friends::poke();
             skin::load(weak.clone(), sh.clone(), vec![], vec![]);
             let sh2 = sh.clone();
             ui_do(&weak, move |ui| { set_signed_out(ui, &msg); show_accounts(ui, &sh2); });
@@ -522,6 +524,7 @@ fn launch_opts(sh: &Shared, name: &str, version: &str, ram_gb: i32, loader_label
 }
 
 static VERSIONS_NOW: AtomicBool = AtomicBool::new(false);
+static VERSIONS_THREAD: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
 
 /// Version lists for the create dialog: loaded at start, refreshed every 20 minutes so a release that comes out while
 /// the launcher is open shows up (with a toast and a NEW mark), retried with backoff when the services can't be
@@ -531,6 +534,7 @@ fn versions_watch(ui: &AppWindow, sh: &Arc<Shared>) {
     ui.global::<Backend>().on_retry_versions(move || {
         if let Some(ui) = weak.upgrade() { ui.global::<Backend>().set_versions_state(0); }
         VERSIONS_NOW.store(true, Ordering::SeqCst);
+        if let Some(t) = VERSIONS_THREAD.get() { t.unpark(); }
     });
     let (weak, sh) = (ui.as_weak(), sh.clone());
     std::thread::Builder::new().name("nether-versions".into()).spawn(move || {
@@ -570,12 +574,15 @@ fn versions_watch(ui: &AppWindow, sh: &Arc<Shared>) {
             });
             // all answered: refresh later; something missing: retry soon, backing off to 10 minutes
             let wait = if ok && failed.is_empty() { backoff = 15; nether_core::versions::TTL.as_secs() } else { let w = backoff; backoff = (backoff * 4).min(600); w };
-            for _ in 0..wait {
-                if VERSIONS_NOW.swap(false, Ordering::SeqCst) { break; }
-                std::thread::sleep(std::time::Duration::from_secs(1));
+            // sleep the whole wait (RETRY unparks it early): no once-a-second wakeups
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(wait);
+            while !VERSIONS_NOW.swap(false, Ordering::SeqCst) {
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() { break; }
+                std::thread::park_timeout(left);
             }
         }
-    }).ok();
+    }).ok().map(|t| VERSIONS_THREAD.set(t.thread().clone()));
 }
 
 /// OptiFine runs on Vanilla-loader 1.8.9 / 1.12.2 profiles (LaunchWrapper; see `optifine`).
@@ -671,6 +678,7 @@ fn start_launch(weak: slint::Weak<AppWindow>, sh: Arc<Shared>, name: String, ver
         match launch(&sh.paths, &opts, progress) {
             Ok(mut child) => {
                 sh.running.lock().unwrap_or_else(|e| e.into_inner()).insert(name.clone(), child.id());
+                friends::poke(); // the friends loop switches to its in-game pace now
                 applog::line(&format!("started {name} ({version}, {loader_label}), pid {}", child.id()));
                 discord::idle(&sh.paths, false);
                 let (sh3, n3) = (sh.clone(), name.clone());
@@ -1787,8 +1795,11 @@ java.lang.OutOfMemoryError: Java heap space
     let chrome_timer = Rc::new(slint::Timer::default());
     {
         let (w, t) = (ui.as_weak(), chrome_timer.clone());
+        let tries = std::cell::Cell::new(0u32);
         chrome_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(10), move || {
-            if w.upgrade().is_some_and(|ui| winchrome::borderless(ui.window())) { t.stop(); }
+            tries.set(tries.get() + 1);
+            // give up after ~3 s (no native window to style): never keep waking the UI thread 100 times a second
+            if w.upgrade().is_some_and(|ui| winchrome::borderless(ui.window())) || tries.get() > 300 { t.stop(); }
         });
     }
     {

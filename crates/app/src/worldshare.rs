@@ -98,8 +98,11 @@ pub fn init(ui: &AppWindow, sh: Arc<Shared>) {
         let _ = std::fs::remove_file(d.join("state.json")); // a world shared by an earlier run is closed
         let mut last = String::new();
         let mut poll_at = Instant::now() + Duration::from_secs(8);
+        let mut busy = true;
         loop {
-            std::thread::sleep(Duration::from_millis(500));
+            // 500 ms while a game runs or a world link is up (game requests, link upkeep); otherwise every 5 s: no game
+            // writes requests then, and the launcher's own actions set CHECK_NOW
+            std::thread::sleep(Duration::from_millis(if busy { 500 } else { 5000 }));
             if let Ok(b) = std::fs::read(d.join("request.json")) {
                 let _ = std::fs::remove_file(d.join("request.json"));
                 if let Ok(r) = serde_json::from_slice::<Value>(&b) { request(&weak, &sh, &r); }
@@ -113,9 +116,10 @@ pub fn init(ui: &AppWindow, sh: Arc<Shared>) {
                 p2p::warm(); // like Essential: the link is ready before the player opens their world
             }
             if Instant::now() >= poll_at || CHECK_NOW.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                poll_at = Instant::now() + Duration::from_secs(if games.is_empty() { 30 } else { 15 });
+                poll_at = Instant::now() + Duration::from_secs(if games.is_empty() { 60 } else { 15 });
                 poll(&weak, &sh, &games);
             }
+            busy = !games.is_empty() || { let s = st(); s.host.is_some() || !s.guests.is_empty() };
             let text = state_json().to_string();
             if text != last && (!games.is_empty() || !last.is_empty()) {
                 if nether_core::store::write_atomic(&d.join("state.json"), text.as_bytes()).is_ok() { last = text; }
