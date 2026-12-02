@@ -1264,6 +1264,8 @@ fn main() -> Result<(), slint::PlatformError> {
             else if crash.is_some() { toast_action(&ui, &sh, "Nether Client closed unexpectedly last time. The log says why.", true, "VIEW LOG", |_| { let _ = std::process::Command::new("explorer").arg(applog::file()).spawn(); }); }
         });
         settings_catch_up(&shared);
+        // Windows startup entries written by older versions open the window: rewrite them to start in the tray
+        if prefs::load(&shared.paths).autostart { std::thread::spawn(|| { let _ = prefs::set_autostart(true); }); }
         // look for a newer release right away: an installed copy on an old version is gated until it updates
         let (w, sh) = (ui.as_weak(), shared.clone());
         slint::Timer::single_shot(std::time::Duration::from_millis(200),move || if let Some(ui) = w.upgrade() { settings::check_updates(&ui, &sh, false) });
@@ -1816,8 +1818,14 @@ java.lang.OutOfMemoryError: Java heap space
         let w = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_secs(secs), move || if let Some(ui) = w.upgrade() { let _ = ui.hide(); prefs::went_to_tray(); });
     }
-    // keep running while hidden in the tray; quit explicitly
-    ui.show()?;
+    // keep running while hidden in the tray; quit explicitly. Started with Windows (--tray): no window at all until the
+    // tray icon is clicked, so a launcher waiting in the background costs a few MB.
+    if !snapshot && std::env::args().any(|a| a == prefs::TRAY_ARG) {
+        let (w, p) = (ui.as_weak(), shared.paths.clone());
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || if let Some(ui) = w.upgrade() { prefs::hide_to_tray(&ui, &p); });
+    } else {
+        ui.show()?;
+    }
     // the native window only exists once the event loop runs: style it from there (retry until it does)
     let chrome_timer = Rc::new(slint::Timer::default());
     {

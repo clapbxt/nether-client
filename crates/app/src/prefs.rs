@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use slint::ComponentHandle;
 
-use crate::AppWindow;
+use crate::{AppWindow, Backend};
+use slint::Model;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -98,13 +99,17 @@ pub fn apply_renderer(paths: &Paths) {
     }
 }
 
+/// Command-line flag: start hidden in the tray (Windows startup uses it).
+pub const TRAY_ARG: &str = "--tray";
+
 /// Add or remove the launcher from Windows startup (HKCU Run key).
 pub fn set_autostart(on: bool) -> std::io::Result<()> {
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let mut cmd = std::process::Command::new("reg");
     if on {
         let exe = std::env::current_exe()?;
-        cmd.args(["add", KEY, "/v", "NetherClient", "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"]);
+        // started with Windows: straight to the tray, no window (see TRAY_ARG)
+        cmd.args(["add", KEY, "/v", "NetherClient", "/t", "REG_SZ", "/d", &format!("\"{}\" {TRAY_ARG}", exe.display()), "/f"]);
     } else {
         cmd.args(["delete", KEY, "/v", "NetherClient", "/f"]);
     }
@@ -117,7 +122,7 @@ pub fn set_autostart(on: bool) -> std::io::Result<()> {
 // ---- system tray ----
 
 thread_local! {
-    static TRAY: RefCell<Option<(tray_icon::TrayIcon, tray_icon::menu::MenuId, tray_icon::menu::MenuId)>> = const { RefCell::new(None) };
+    static TRAY: RefCell<Option<tray_icon::TrayIcon>> = const { RefCell::new(None) };
     static TRAY_UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
 }
 
@@ -133,31 +138,60 @@ fn tray_icon_image(paths: &Paths) -> Option<tray_icon::Icon> {
     tray_icon::Icon::from_rgba(img.into_raw(), 32, 32).ok()
 }
 
-/// Hide the window to the tray (creating the tray icon the first time).
+/// Hide the window to the tray (creating the tray icon the first time). The tray menu is rebuilt each time with Play
+/// entries for the most recently played instances, so a game starts from the tray without opening the window.
 pub fn hide_to_tray(ui: &AppWindow, paths: &Paths) {
+    let menu = tray_menu(ui);
     TRAY.with(|t| {
-        if t.borrow().is_some() { return; }
-        let menu = tray_icon::menu::Menu::new();
-        let show = tray_icon::menu::MenuItem::new("Show Nether Client", true, None);
-        let quit = tray_icon::menu::MenuItem::new("Quit", true, None);
-        let _ = menu.append_items(&[&show, &quit]);
+        if let Some(icon) = t.borrow().as_ref() { icon.set_menu(Some(Box::new(menu))); return; }
         let mut b = tray_icon::TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Nether Client");
         if let Some(i) = tray_icon_image(paths) { b = b.with_icon(i); }
         if let Ok(icon) = b.build() {
-            let (show_id, quit_id) = (show.id().clone(), quit.id().clone());
             tray_icon::menu::MenuEvent::set_event_handler(Some(move |e: tray_icon::menu::MenuEvent| {
-                if e.id == quit_id { on_ui(|_| { let _ = slint::quit_event_loop(); }); }
-                if e.id == show_id { on_ui(crate::prefs::show); }
+                let act = TRAY_ACTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(id, _)| *id == e.id).map(|(_, a)| a.clone());
+                match act {
+                    Some(TrayAct::Quit) => on_ui(|_| { let _ = slint::quit_event_loop(); }),
+                    Some(TrayAct::Show) => on_ui(crate::prefs::show),
+                    Some(TrayAct::Play(name)) => on_ui(move |ui| ui.global::<Backend>().invoke_play(name.as_str().into())),
+                    None => {}
+                }
             }));
             tray_icon::TrayIconEvent::set_event_handler(Some(|e: tray_icon::TrayIconEvent| {
                 if let tray_icon::TrayIconEvent::DoubleClick { .. } | tray_icon::TrayIconEvent::Click { button: tray_icon::MouseButton::Left, button_state: tray_icon::MouseButtonState::Up, .. } = e { on_ui(crate::prefs::show); }
             }));
-            *t.borrow_mut() = Some((icon, show.id().clone(), quit.id().clone()));
+            *t.borrow_mut() = Some(icon);
         }
     });
     TRAY_UI.with(|w| *w.borrow_mut() = Some(ui.as_weak()));
     let _ = ui.hide();
     went_to_tray();
+}
+
+#[derive(Clone)]
+enum TrayAct { Show, Quit, Play(String) }
+/// What each tray menu item does (menu events arrive on the tray's thread with only the item id).
+static TRAY_ACTS: std::sync::Mutex<Vec<(tray_icon::menu::MenuId, TrayAct)>> = std::sync::Mutex::new(Vec::new());
+
+/// "Play <instance>" for the three most recently played instances (not running or starting), then Show and Quit.
+fn tray_menu(ui: &AppWindow) -> tray_icon::menu::Menu {
+    use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::new();
+    let mut acts = vec![];
+    let mut recent: Vec<_> = ui.global::<Backend>().get_instances().iter().filter(|i| !i.running && !i.starting).collect();
+    recent.sort_by_key(|i| std::cmp::Reverse(i.last_ts));
+    for i in recent.iter().take(3) {
+        let item = MenuItem::new(format!("Play {} ({})", i.name, i.ver), true, None);
+        acts.push((item.id().clone(), TrayAct::Play(i.name.to_string())));
+        let _ = menu.append(&item);
+    }
+    if !acts.is_empty() { let _ = menu.append(&PredefinedMenuItem::separator()); }
+    let show = MenuItem::new("Show Nether Client", true, None);
+    let quit = MenuItem::new("Quit", true, None);
+    acts.push((show.id().clone(), TrayAct::Show));
+    acts.push((quit.id().clone(), TrayAct::Quit));
+    let _ = menu.append_items(&[&show, &quit]);
+    *TRAY_ACTS.lock().unwrap_or_else(|e| e.into_inner()) = acts;
+    menu
 }
 
 /// The window is hidden: once it has let go of its frame buffers, give freed memory back to the OS and empty the working
@@ -172,6 +206,8 @@ pub fn went_to_tray() {
 /// Bring the window back (from the tray or minimized) and to the front.
 pub fn show(ui: &AppWindow) {
     let _ = ui.show();
+    // a launcher that started in the tray creates its native window only now: give it the borderless frame
+    crate::winchrome::borderless(ui.window());
     ui.window().set_minimized(false);
     crate::winchrome::to_front(ui.window());
 }
