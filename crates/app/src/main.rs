@@ -49,6 +49,25 @@ mod sfx;
 // the generated screens (crates/ui): AppWindow, Backend and the other Slint types
 use nether_ui::*;
 
+// mimalloc instead of the system heap: it hands freed pages back to the OS. With the system allocator the memory of a
+// first start's art downloads and decodes (~90 MB) stayed with the process for the whole run.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+mod alloc {
+    extern "C" {
+        fn mi_option_set(option: i32, value: std::ffi::c_long);
+        fn mi_collect(force: bool);
+    }
+    /// mimalloc's `mi_option_purge_delay` (same index in its v2 and v3 headers)
+    const PURGE_DELAY: i32 = 15;
+    /// Free pages go back to the OS at once instead of after a delay that only counts while the thread keeps allocating
+    /// (idle worker threads otherwise sat on their freed memory).
+    pub fn init() { unsafe { mi_option_set(PURGE_DELAY, 0) } }
+    /// Give every free page back now (hidden to the tray).
+    pub fn release() { unsafe { mi_collect(true) } }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn inst(name: &str, ver: &str, loader: &str, hours: i32, mods: i32, ram: i32, client: &str, last: &str, running: bool) -> Inst {
     Inst { name: name.into(), title: name.to_uppercase().into(), kind: loader.to_uppercase().into(), ver: ver.into(), loader: loader.into(), hours, mods, ram, client: client.into(), last: last.into(), running, java: 0, secs: hours * 3600, last_ts: 0, shared: true, bk_keep: 5, ..Default::default() }
@@ -837,6 +856,7 @@ fn adopt_game_look(sh: &Shared, p: &mut prefs::LauncherPrefs) -> bool {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    alloc::init();
     let snapshot = cfg!(feature = "dev") && std::env::args().any(|a| a == "--snapshot"); // dev builds only
     let paths = Paths::new();
     applog::init(&paths.root);

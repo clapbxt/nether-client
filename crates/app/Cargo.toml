@@ -9,6 +9,8 @@ dev = ["nether-core/dev"]
 
 [dependencies]
 anyhow = "1"
+# allocator: returns freed memory to the OS (the default heaps kept image-decode peaks for the whole run)
+mimalloc = { version = "0.1", default-features = false }
 nether-core = { path = "../core" }
 # the generated screens, in their own crate (see crates/ui/build.rs)
 nether-ui = { path = "../ui" }

@@ -144,6 +144,10 @@ pub fn card_art(ui: &AppWindow, sh: &Arc<Shared>, version: &str, done: fn(&AppWi
     if !CARD_BUSY.with(|b| b.borrow_mut().insert(version.to_string())) { return None; }
     let (weak, sh, v) = (ui.as_weak(), sh.clone(), version.to_string());
     std::thread::spawn(move || {
+        // one card at a time: a first start fetches and decodes a dozen arts, and doing them all at once held every
+        // full-size decode in memory together (~40 MB peak, kept by the allocator afterwards)
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let c = client();
         let key = art::key_family(&v).and_then(|f| art::key_art(&c, &sh.paths, f).ok());
         let buf = match key {
