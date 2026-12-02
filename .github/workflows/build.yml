@@ -1,0 +1,44 @@
+# Release build of the launcher and its setup on Windows, uploaded as a workflow artifact (download it from the run's
+# Summary page). Runs on pull requests that touch the launcher, on main, and by hand. Nate's own tools/release.ps1
+# still makes signed public releases; this is the build anyone can test.
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "client.lock", ".github/workflows/build.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Build the launcher (release)
+        run: cargo build -p nether-app --release
+      - name: Build the setup (embeds the launcher)
+        run: cargo build -p nether-setup --release
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/nether-app.exe out/NetherClient.exe
+          Copy-Item target/release/NetherClientSetup.exe out/
+          Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nether-launcher-windows-${{ github.sha }}
+          path: out/
+          retention-days: 30
