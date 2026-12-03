@@ -289,7 +289,14 @@ pub fn init(ui: &AppWindow, sh: Arc<Shared>) {
     // a profile renamed or deleted from the Play page frees its card (the next PLAY makes a new one)
     let t: &'static slint::Timer = Box::leak(Box::new(slint::Timer::default()));
     let (weak, s3) = (ui.as_weak(), sh.clone());
-    t.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || if let Some(ui) = weak.upgrade() { refresh(&ui, &s3) });
+    // (cheap check: only the profile names are compared; the presets file is read only when they changed, and nothing
+    // runs while the window is hidden in the tray)
+    let seen = std::cell::RefCell::new(Vec::<slint::SharedString>::new());
+    t.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || if let Some(ui) = weak.upgrade() {
+        if !ui.window().is_visible() { return; }
+        let names: Vec<slint::SharedString> = ui.global::<Backend>().get_instances().iter().map(|i| i.name).collect();
+        if *seen.borrow() != names { *seen.borrow_mut() = names; refresh(&ui, &s3); }
+    });
     let b = ui.global::<Backend>();
     let (weak, s2) = (ui.as_weak(), sh.clone());
     b.on_preset_play(move |id| if let Some(ui) = weak.upgrade() {

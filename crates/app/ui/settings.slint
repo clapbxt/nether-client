@@ -206,7 +206,7 @@ export component SettingsScreen inherits Rectangle {
         // ---------- 04 launcher ----------
         SectionHead { x: 0px; y: root.y4; width: root.cw; idx: "04"; title: "LAUNCHER"; }
         SyncRow { x: 0px; y: root.y4 + 24px; width: root.cw; title: "Hardware acceleration"; sub: "Draw the launcher on the GPU. Turn off if it flickers or crashes (applies after a restart)."; on <=> Backend.lp-gpu; toggled => { Backend.save-launcher(); } }
-        SyncRow { x: 0px; y: root.y4 + 88px; width: root.cw; title: "Start with Windows"; sub: "Open Nether Client when you sign in to Windows."; on <=> Backend.lp-autostart; toggled => { Backend.save-launcher(); } }
+        SyncRow { x: 0px; y: root.y4 + 88px; width: root.cw; title: "Start with Windows"; sub: "Waits in the tray when you sign in to Windows, ready to play from its menu."; on <=> Backend.lp-autostart; toggled => { Backend.save-launcher(); } }
         ChoiceRow { x: 0px; y: root.y4 + 152px; width: root.cw; title: "When a game starts"; sub: "The launcher comes back when the game closes."; items: ["Keep launcher open", "Minimize launcher", "Hide to tray"]; current <=> Backend.lp-on-launch; changed => { Backend.save-launcher(); } }
         ChoiceRow { x: 0px; y: root.y4 + 216px; width: root.cw; title: "Close button"; sub: "Quit, or keep running in the system tray."; items: ["Quit the launcher", "Hide to tray"]; current <=> Backend.lp-on-close; changed => { Backend.save-launcher(); } }
         SyncRow { x: 0px; y: root.y4 + 280px; width: root.cw; title: "Reduce motion"; sub: "Turn off page transitions and pulsing indicators; saves power on laptops."; on <=> Backend.calm; toggled => { Backend.save-launcher(); } }

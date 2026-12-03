@@ -226,6 +226,8 @@ export global Backend {
     in-out property <[Art]> cover-choices;
     in-out property <image> version-cover;
     callback cover-for(string);
+    // the wallpaper picker came into view: load its built-in choices (once)
+    callback load-covers();
     callback set-inst-art(int, string, string);
     callback set-inst-shared(int, bool);
     // a profile's page: switch the Nether client and OptiFine (where they run); ready-made card profiles stay Nether

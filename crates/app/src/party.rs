@@ -104,6 +104,8 @@ struct Actor {
     failed_net: Option<Instant>,
     /// the last game unlinked at (parties exist only while a game is linked)
     game_gone: Option<Instant>,
+    /// when the last game unlinked: the P2P endpoint stays up for NET_HOLD after it (see `wants_net`)
+    net_hold: Option<Instant>,
     /// leader, party started: when, and whether our game got there yet
     live_at: Option<Instant>,
     arrived: bool,
@@ -217,6 +219,7 @@ fn bridge(sh: &Arc<Shared>, tx: Sender<Cmd>) {
                 let _ = r.get_ref().set_read_timeout(None);
                 if tx.send(Cmd::Hello(id, w)).is_err() { return; }
                 GAMES.lock().unwrap_or_else(|e| e.into_inner()).push((id, inst));
+                devices_now();
                 loop {
                     line.clear();
                     match r.read_line(&mut line) {
@@ -234,6 +237,9 @@ fn bridge(sh: &Arc<Shared>, tx: Sender<Cmd>) {
 
 // ---------------------------------------------------------------- the actor
 
+/// How long the P2P endpoint outlives the last linked game.
+const NET_HOLD: Duration = Duration::from_secs(10 * 60);
+
 impl Actor {
     fn new(sh: Arc<Shared>, weak: slint::Weak<AppWindow>, tx: Sender<Cmd>, prefs: Prefs) -> Actor {
         let voice = Voice::start(prefs.voice.clone());
@@ -241,7 +247,7 @@ impl Actor {
             sh, weak, tx, net: None, who: None, role: Role::Leader(Party::solo(party::new_id(), Member::default())), mine: Mine { at: "launcher".into(), ..Default::default() },
             prefs, voice, invites: vec![], next_id: 1, asked: vec![], relayed: vec![], hello: HashSet::new(), names: HashMap::new(), chat: VecDeque::new(), clients: vec![],
             last_state: String::new(), last_talk: String::new(), last_blocks: vec![], vetoed: HashSet::new(), last_go: 0, last_ping: Instant::now(),  note: String::new(), voice_route: Arc::new(Mutex::new(VoiceRoute::default())), floor: HashMap::new(), auth: Arc::new(Mutex::new(HashSet::new())), failed_net: None,
-            game_gone: Some(Instant::now()), live_at: None, arrived: false,
+            game_gone: Some(Instant::now()), net_hold: if cfg!(test) { Some(Instant::now()) } else { None }, live_at: None, arrived: false,
         }
     }
 
@@ -264,7 +270,11 @@ impl Actor {
 
     fn run(&mut self, rx: Receiver<Cmd>) {
         let mut last_tick = Instant::now();
-        while self.step(&rx, &mut last_tick, Duration::from_millis(100)) {}
+        loop {
+            // idle: one upkeep every few seconds (it notices a sign-in or a linked game); active: every 250 ms
+            let wait = if self.idle() { Duration::from_secs(5) } else { Duration::from_millis(100) };
+            if !self.step(&rx, &mut last_tick, wait) { break; }
+        }
     }
 
     /// One event (or a timeout), then the 250 ms upkeep when due. false = the channel closed.
@@ -301,6 +311,14 @@ impl Actor {
             self.who = who;
             self.failed_net = None;
         }
+        if !self.wants_net() {
+            if let Some(n) = self.net.take() {
+                n.close();
+                *NET.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                friends::set_party(String::new(), 0);
+            }
+            return;
+        }
         if self.who.is_none() || self.net.is_some() { return; }
         if self.failed_net.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) { return; }
         let auth = self.auth.clone();
@@ -315,6 +333,17 @@ impl Actor {
             }
             Err(e) => { self.failed_net = Some(Instant::now()); self.note = format!("{e:#}"); }
         }
+    }
+
+    /// The P2P endpoint (relay link, path probes, keep-alives) runs only while it can be used: a game is linked, we are in
+    /// someone's party, or a game closed less than NET_HOLD ago (a quick restart keeps the links). An idle launcher, in
+    /// the tray or not, holds no connection open; friends' "check now" nudges then fall back to the regular friends sync.
+    fn wants_net(&self) -> bool {
+        self.in_game() || self.size() > 1 || !self.leader() || self.net_hold.is_some_and(|t| t.elapsed() < NET_HOLD)
+    }
+    /// Idle: nothing linked, no party, nothing pending. The actor then wakes only for events (no 100 ms polling).
+    fn idle(&self) -> bool {
+        self.net.is_none() && !self.in_game() && self.size() <= 1 && self.leader() && self.invites.is_empty() && self.asked.is_empty()
     }
 
     fn me_member(&self) -> Member {
@@ -830,6 +859,7 @@ impl Actor {
                 if !self.in_game() {
                     // the game closed: no lobby, not ready; the party ends shortly unless a game links again
                     self.game_gone = Some(Instant::now());
+                    self.net_hold = Some(Instant::now());
                     // keep the last look: the member still shows their cape and cosmetics until a game links again
                     self.mine = Mine { at: "launcher".into(), look: std::mem::take(&mut self.mine.look), ..Default::default() };
                     self.invites.clear();
@@ -1229,14 +1259,19 @@ static ALLOWED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Audio devices (refreshed in the background: enumerating can take a moment).
 static DEVICES: Mutex<(Vec<(String, String)>, Vec<(String, String)>)> = Mutex::new((Vec::new(), Vec::new()));
 
-/// Refresh the device lists now and then (cheap, off the actor thread).
+/// Refresh the device lists now and then while a game is linked (the voice settings live in the game's party screen).
+/// Without a game the thread sleeps and never touches the audio stack; a linking game unparks it.
 pub fn watch_devices() {
-    std::thread::Builder::new().name("nether-party-devices".into()).spawn(|| loop {
+    let t = std::thread::Builder::new().name("nether-party-devices".into()).spawn(|| loop {
+        if GAMES.lock().unwrap_or_else(|e| e.into_inner()).is_empty() { std::thread::park(); continue; }
         let d = voice::devices();
         *DEVICES.lock().unwrap_or_else(|e| e.into_inner()) = d;
-        std::thread::sleep(Duration::from_secs(20));
-    }).ok();
+        std::thread::park_timeout(Duration::from_secs(20));
+    });
+    if let Ok(t) = t { let _ = DEVICES_THREAD.set(t.thread().clone()); }
 }
+static DEVICES_THREAD: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+fn devices_now() { if let Some(t) = DEVICES_THREAD.get() { t.unpark(); } }
 
 /// Three launchers' party actors in one process over the real P2P network (n0 relays / hole punching):
 /// `cargo test -p nether-app party_two_launchers -- --ignored --nocapture`

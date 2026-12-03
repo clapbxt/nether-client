@@ -148,7 +148,11 @@ pub fn fetch(c: &Client, url: &str, dest: &Path, check: Check) -> Result<()> {
 }
 
 pub fn get_json<T: DeserializeOwned>(c: &Client, url: &str) -> Result<T> {
-    Ok(serde_json::from_reader(c.get(url).send()?.error_for_status()?.take(MAX_JSON))?)
+    // read the body in one go, then parse: serde_json's from_reader on the unbuffered response does a read (and a
+    // small allocation) per byte, which made a big asset index cost millions of allocations
+    let mut body = Vec::new();
+    c.get(url).send()?.error_for_status()?.take(MAX_JSON).read_to_end(&mut body)?;
+    Ok(serde_json::from_slice(&body)?)
 }
 
 // ---- response cache: memory + disk (cache/http), per-request lifetime ----

@@ -144,10 +144,14 @@ pub fn card_art(ui: &AppWindow, sh: &Arc<Shared>, version: &str, done: fn(&AppWi
     if !CARD_BUSY.with(|b| b.borrow_mut().insert(version.to_string())) { return None; }
     let (weak, sh, v) = (ui.as_weak(), sh.clone(), version.to_string());
     std::thread::spawn(move || {
+        // one card at a time: a first start fetches and decodes a dozen arts, and doing them all at once held every
+        // full-size decode in memory together (~40 MB peak, kept by the allocator afterwards)
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let c = client();
         let key = art::key_family(&v).and_then(|f| art::key_art(&c, &sh.paths, f).ok());
         let buf = match key {
-            Some(p) => decode(&p, 1024),
+            Some(p) => decode(&p, 768), // cards are ~350 px wide, the Play detail panel ~640 px
             None => { let p = pano_path(&sh, &v); if p.exists() || art::panorama(&c, &sh.paths, &v).is_ok() { decode(&p, 512) } else { None } }
         };
         ui_do(&weak, move |ui| {
@@ -205,7 +209,7 @@ pub fn refresh(ui: &AppWindow, sh: &Arc<Shared>) {
     });
 }
 
-/// Startup: block icons from the newest release and the wallpaper choices (landmark versions + newest).
+/// Startup: block icons from the newest release (the wallpaper choices wait for the picker: `load_covers`).
 pub fn init(weak: slint::Weak<AppWindow>, sh: Arc<Shared>) {
     std::thread::spawn(move || {
         let c = client();
@@ -215,15 +219,28 @@ pub fn init(weak: slint::Weak<AppWindow>, sh: Arc<Shared>) {
         let icons = art::block_icons(&c, &sh.paths, &latest).unwrap_or_default();
         // module icons for the Client page (same items the in-game menu shows)
         let _ = art::item_icons(&c, &sh.paths, &latest, &crate::client::icon_names());
-        let (sh2, w2) = (sh.clone(), weak.clone());
         ui_do(&weak, move |ui| {
+            let sh2 = sh;
             let list: Vec<Art> = icons.iter().filter_map(|(k, p)| img(p).map(|i| Art { key: k.as_str().into(), label: k.replace('_', " ").into(), img: i })).collect();
             BASE_ICONS.with(|v| *v.borrow_mut() = list);
             push_choices(ui, &sh2);
             refresh(ui, &sh2);
         });
+    });
+}
+
+/// The wallpaper picker's built-in choices (title panoramas of landmark versions, as 256 px thumbnails). Loaded the
+/// first time the picker shows, not at startup: a first start used to fetch a dozen panoramas nobody had asked for.
+pub fn load_covers(ui: &AppWindow, sh: &Arc<Shared>) {
+    thread_local! { static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    if ASKED.with(|a| a.replace(true)) { return; }
+    let (weak, sh) = (ui.as_weak(), sh.clone());
+    std::thread::spawn(move || {
+        let c = client();
+        let latest = nether_core::mojang::manifest(&c).ok()
+            .and_then(|m| m.versions.iter().find(|v| v.kind == "release").map(|v| v.id.clone()));
         let mut versions: Vec<String> = art::LANDMARKS.iter().map(|s| s.to_string()).collect();
-        if !versions.contains(&latest) { versions.push(latest); }
+        if let Some(l) = latest { if !versions.contains(&l) { versions.push(l); } }
         // identical panoramas (e.g. minor updates) are offered once
         let mut seen = std::collections::HashSet::new();
         let found: Vec<(String, SharedPixelBuffer<Rgba8Pixel>)> = versions.into_iter().filter_map(|v| {
@@ -233,7 +250,7 @@ pub fn init(weak: slint::Weak<AppWindow>, sh: Arc<Shared>) {
             let b = decode(&p, 256)?;
             Some((v, b))
         }).collect();
-        ui_do(&w2, move |ui| {
+        ui_do(&weak, move |ui| {
             let mut list = vec![Art { key: "".into(), label: "THIS VERSION".into(), img: Image::default() }];
             list.extend(found.into_iter().map(|(v, b)| Art { key: v.as_str().into(), label: v.as_str().into(), img: Image::from_rgba8(b) }));
             BASE_COVERS.with(|v| *v.borrow_mut() = list);

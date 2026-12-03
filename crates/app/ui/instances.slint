@@ -513,6 +513,7 @@ export component InstancesScreen inherits Rectangle {
                     picked(k) => { Backend.set-inst-art(root.sel, k, Backend.instances[root.sel].cover); } }
                 Eyebrow { x: 56px; y: g0 + 376px; text: "WALLPAPER"; }
                 ocp := CoverPicker { x: 56px; y: g0 + 400px; width: 880px; cols: 13; tile: 60px; items: Backend.cover-choices; current: Backend.instances[root.sel].cover;
+                    init => { Backend.load-covers(); }
                     own: Backend.instances[root.sel].cover == "" ? Backend.instances[root.sel].cover-img : Backend.cover-choices[0].img; own-label: Backend.instances[root.sel].ver;
                     picked(k) => { Backend.set-inst-art(root.sel, Backend.instances[root.sel].icon, k); } }
 

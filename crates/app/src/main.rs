@@ -49,6 +49,25 @@ mod sfx;
 // the generated screens (crates/ui): AppWindow, Backend and the other Slint types
 use nether_ui::*;
 
+// mimalloc instead of the system heap: it hands freed pages back to the OS. With the system allocator the memory of a
+// first start's art downloads and decodes (~90 MB) stayed with the process for the whole run.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+mod alloc {
+    extern "C" {
+        fn mi_option_set(option: i32, value: std::ffi::c_long);
+        fn mi_collect(force: bool);
+    }
+    /// mimalloc's `mi_option_purge_delay` (same index in its v2 and v3 headers)
+    const PURGE_DELAY: i32 = 15;
+    /// Free pages go back to the OS at once instead of after a delay that only counts while the thread keeps allocating
+    /// (idle worker threads otherwise sat on their freed memory).
+    pub fn init() { unsafe { mi_option_set(PURGE_DELAY, 0) } }
+    /// Give every free page back now (hidden to the tray).
+    pub fn release() { unsafe { mi_collect(true) } }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn inst(name: &str, ver: &str, loader: &str, hours: i32, mods: i32, ram: i32, client: &str, last: &str, running: bool) -> Inst {
     Inst { name: name.into(), title: name.to_uppercase().into(), kind: loader.to_uppercase().into(), ver: ver.into(), loader: loader.into(), hours, mods, ram, client: client.into(), last: last.into(), running, java: 0, secs: hours * 3600, last_ts: 0, shared: true, bk_keep: 5, ..Default::default() }
@@ -393,6 +412,7 @@ fn show_accounts(ui: &AppWindow, sh: &Shared) {
 /// Apply a restored or new login: session, skin, account list, chip. Worker thread.
 fn apply_login(weak: &slint::Weak<AppWindow>, sh: &Arc<Shared>, login: auth::McLogin, offline: bool, toast: bool) {
     *sh.session.lock().unwrap() = Some(login.session.clone());
+    friends::poke(); // the friends loop notices the account now, not at its next idle check
     if offline { skin::load_cached(weak.clone(), sh.clone()); } else { skin::load(weak.clone(), sh.clone(), login.profile.skins.clone(), login.profile.capes.clone()); }
     let (name, sh2) = (login.profile.name.clone(), sh.clone());
     ui_do(weak, move |ui| {
@@ -412,6 +432,7 @@ fn start_restore(weak: slint::Weak<AppWindow>, sh: Arc<Shared>, toast: bool) {
         Err(e) => {
             let msg = e.to_string();
             *sh.session.lock().unwrap() = None;
+            friends::poke();
             skin::load(weak.clone(), sh.clone(), vec![], vec![]);
             let sh2 = sh.clone();
             ui_do(&weak, move |ui| { set_signed_out(ui, &msg); show_accounts(ui, &sh2); });
@@ -522,6 +543,7 @@ fn launch_opts(sh: &Shared, name: &str, version: &str, ram_gb: i32, loader_label
 }
 
 static VERSIONS_NOW: AtomicBool = AtomicBool::new(false);
+static VERSIONS_THREAD: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
 
 /// Version lists for the create dialog: loaded at start, refreshed every 20 minutes so a release that comes out while
 /// the launcher is open shows up (with a toast and a NEW mark), retried with backoff when the services can't be
@@ -531,6 +553,7 @@ fn versions_watch(ui: &AppWindow, sh: &Arc<Shared>) {
     ui.global::<Backend>().on_retry_versions(move || {
         if let Some(ui) = weak.upgrade() { ui.global::<Backend>().set_versions_state(0); }
         VERSIONS_NOW.store(true, Ordering::SeqCst);
+        if let Some(t) = VERSIONS_THREAD.get() { t.unpark(); }
     });
     let (weak, sh) = (ui.as_weak(), sh.clone());
     std::thread::Builder::new().name("nether-versions".into()).spawn(move || {
@@ -570,12 +593,15 @@ fn versions_watch(ui: &AppWindow, sh: &Arc<Shared>) {
             });
             // all answered: refresh later; something missing: retry soon, backing off to 10 minutes
             let wait = if ok && failed.is_empty() { backoff = 15; nether_core::versions::TTL.as_secs() } else { let w = backoff; backoff = (backoff * 4).min(600); w };
-            for _ in 0..wait {
-                if VERSIONS_NOW.swap(false, Ordering::SeqCst) { break; }
-                std::thread::sleep(std::time::Duration::from_secs(1));
+            // sleep the whole wait (RETRY unparks it early): no once-a-second wakeups
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(wait);
+            while !VERSIONS_NOW.swap(false, Ordering::SeqCst) {
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() { break; }
+                std::thread::park_timeout(left);
             }
         }
-    }).ok();
+    }).ok().map(|t| VERSIONS_THREAD.set(t.thread().clone()));
 }
 
 /// OptiFine runs on Vanilla-loader 1.8.9 / 1.12.2 profiles (LaunchWrapper; see `optifine`).
@@ -671,6 +697,7 @@ fn start_launch(weak: slint::Weak<AppWindow>, sh: Arc<Shared>, name: String, ver
         match launch(&sh.paths, &opts, progress) {
             Ok(mut child) => {
                 sh.running.lock().unwrap_or_else(|e| e.into_inner()).insert(name.clone(), child.id());
+                friends::poke(); // the friends loop switches to its in-game pace now
                 applog::line(&format!("started {name} ({version}, {loader_label}), pid {}", child.id()));
                 discord::idle(&sh.paths, false);
                 let (sh3, n3) = (sh.clone(), name.clone());
@@ -829,6 +856,7 @@ fn adopt_game_look(sh: &Shared, p: &mut prefs::LauncherPrefs) -> bool {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    alloc::init();
     let snapshot = cfg!(feature = "dev") && std::env::args().any(|a| a == "--snapshot"); // dev builds only
     let paths = Paths::new();
     applog::init(&paths.root);
@@ -1236,6 +1264,8 @@ fn main() -> Result<(), slint::PlatformError> {
             else if crash.is_some() { toast_action(&ui, &sh, "Nether Client closed unexpectedly last time. The log says why.", true, "VIEW LOG", |_| { let _ = std::process::Command::new("explorer").arg(applog::file()).spawn(); }); }
         });
         settings_catch_up(&shared);
+        // Windows startup entries written by older versions open the window: rewrite them to start in the tray
+        if prefs::load(&shared.paths).autostart { std::thread::spawn(|| { let _ = prefs::set_autostart(true); }); }
         // look for a newer release right away: an installed copy on an old version is gated until it updates
         let (w, sh) = (ui.as_weak(), shared.clone());
         slint::Timer::single_shot(std::time::Duration::from_millis(200),move || if let Some(ui) = w.upgrade() { settings::check_updates(&ui, &sh, false) });
@@ -1249,6 +1279,8 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (weak, sh) = (ui.as_weak(), shared.clone());
         backend.on_cover_for(move |v| if let Some(ui) = weak.upgrade() { artui::cover_for(&ui, &sh, v.to_string()) });
+        let (weak, sh) = (ui.as_weak(), shared.clone());
+        backend.on_load_covers(move || if let Some(ui) = weak.upgrade() { artui::load_covers(&ui, &sh) });
     }
     {
         let (weak, sh) = (ui.as_weak(), shared.clone());
@@ -1781,14 +1813,28 @@ java.lang.OutOfMemoryError: Java heap space
         dropped: |files| with_app(|ui, sh| drop::dropped(ui, sh, files)),
         activated: skin::wake,
     });
-    // keep running while hidden in the tray; quit explicitly
-    ui.show()?;
+    // NC_DEV_HIDE_AFTER=secs (dev builds): hide the window like the tray does, without a tray icon (memory measurements)
+    if let Some(secs) = std::env::var("NC_DEV_HIDE_AFTER").ok().filter(|_| cfg!(feature = "dev")).and_then(|s| s.parse::<u64>().ok()) {
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_secs(secs), move || if let Some(ui) = w.upgrade() { let _ = ui.hide(); prefs::went_to_tray(); });
+    }
+    // keep running while hidden in the tray; quit explicitly. Started with Windows (--tray): no window at all until the
+    // tray icon is clicked, so a launcher waiting in the background costs a few MB.
+    if !snapshot && std::env::args().any(|a| a == prefs::TRAY_ARG) {
+        let (w, p) = (ui.as_weak(), shared.paths.clone());
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || if let Some(ui) = w.upgrade() { prefs::hide_to_tray(&ui, &p); });
+    } else {
+        ui.show()?;
+    }
     // the native window only exists once the event loop runs: style it from there (retry until it does)
     let chrome_timer = Rc::new(slint::Timer::default());
     {
         let (w, t) = (ui.as_weak(), chrome_timer.clone());
+        let tries = std::cell::Cell::new(0u32);
         chrome_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(10), move || {
-            if w.upgrade().is_some_and(|ui| winchrome::borderless(ui.window())) { t.stop(); }
+            tries.set(tries.get() + 1);
+            // give up after ~3 s (no native window to style): never keep waking the UI thread 100 times a second
+            if w.upgrade().is_some_and(|ui| winchrome::borderless(ui.window())) || tries.get() > 300 { t.stop(); }
         });
     }
     {

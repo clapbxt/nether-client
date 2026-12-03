@@ -49,6 +49,18 @@ static LOCK: Mutex<()> = Mutex::new(());
 /// Global client config shared by all instances (see the Client page).
 pub fn global_config(paths: &Paths) -> PathBuf { paths.root.join("client").join("global.json") }
 
+/// The now-playing helper in the launcher's own data folder, for the Fabric mod (link.json `media`). Windows only;
+/// None when this build carries no helper.
+pub fn media_exe(paths: &Paths) -> Option<PathBuf> {
+    if !cfg!(windows) || MEDIA.is_empty() { return None; }
+    let p = paths.root.join("client").join(MEDIA_EXE);
+    if fs::read(&p).ok().as_deref() != Some(MEDIA) {
+        fs::create_dir_all(p.parent()?).ok()?;
+        fs::write(&p, MEDIA).ok()?;
+    }
+    Some(p)
+}
+
 /// Where an instance's copy of the client lives.
 pub fn instance_dir(game_dir: &Path) -> PathBuf { game_dir.join(".nether").join("client") }
 
