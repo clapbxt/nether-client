@@ -36,7 +36,7 @@ pub struct LauncherPrefs {
     pub theme: i32,
     /// reading-text size: 0 default, 1 large, 2 larger
     pub text: i32,
-    /// Capes and cosmetics in game (the agent looks up the players it sees at the cape service; off = no lookups)
+    /// Capes and cosmetics in game (the client mod looks up the players it sees at the cape service; off = no lookups)
     pub capes: bool,
     /// Discord Rich Presence (local Discord app only; off by default)
     pub discord: bool,
@@ -50,10 +50,18 @@ pub struct LauncherPrefs {
     pub sounds: i32,
     /// opt in to beta updates (GitHub prereleases); off = full releases only
     pub beta: bool,
+    /// the Terms of Service and Privacy Policy version accepted (TERMS_VERSION; "" = never). Setup can write it too.
+    pub terms: String,
 }
 
+/// The Terms of Service and Privacy Policy page (one page, privacy at #privacy).
+pub const TERMS_URL: &str = "https://nether.clapbxt.com/terms/";
+/// Their current version (the page's effective date). Raise it after an important change: everyone is asked to accept
+/// again on their next start.
+pub const TERMS_VERSION: &str = "2026-12-04";
+
 impl Default for LauncherPrefs {
-    fn default() -> Self { LauncherPrefs { gpu: true, autostart: false, on_launch: 1, on_close: 1, calm: false, accent: 0, accent_hex: String::new(), theme_name: String::new(), corners: 1, theme: 0, text: 0, capes: true, discord: true, auto_update: true, ram: 0, setup_done: false, sounds: 1, beta: false } }
+    fn default() -> Self { LauncherPrefs { gpu: true, autostart: false, on_launch: 1, on_close: 1, calm: false, accent: 0, accent_hex: String::new(), theme_name: String::new(), corners: 1, theme: 0, text: 0, capes: true, discord: true, auto_update: true, ram: 0, setup_done: false, sounds: 1, beta: false, terms: String::new() } }
 }
 
 /// Memory a new profile gets on a PC with `sys_gb` of RAM: enough for Nether profiles and light packs, never more

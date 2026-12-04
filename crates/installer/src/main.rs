@@ -77,6 +77,27 @@ fn newer(a: &str, b: &str) -> bool {
 fn default_dir() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Programs").join("Nether Client") }
 fn data_dir() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("NetherClient") }
 
+/// The Terms of Service and Privacy Policy page, and the version accepted here (the launcher's prefs.rs TERMS_URL /
+/// TERMS_VERSION: keep them the same, or the launcher asks again on its first start).
+const TERMS_URL: &str = "https://nether.clapbxt.com/terms/";
+const TERMS_VERSION: &str = "2026-12-04";
+
+/// Record the accept in the launcher's config.json (`launcher.terms`), so it doesn't ask again. Best effort: a config
+/// that can't be read is left alone and the launcher simply asks.
+fn save_terms() {
+    let file = data_dir().join("config.json");
+    let mut v: serde_json::Value = match std::fs::read(&file) {
+        Ok(b) => match serde_json::from_slice(&b) { Ok(v @ serde_json::Value::Object(_)) => v, _ => return },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(_) => return,
+    };
+    if !v["launcher"].is_object() { v["launcher"] = serde_json::json!({}); }
+    v["launcher"]["terms"] = TERMS_VERSION.into();
+    let Ok(text) = serde_json::to_vec_pretty(&v) else { return };
+    let tmp = file.with_extension("json.tmp");
+    if std::fs::create_dir_all(data_dir()).is_ok() && std::fs::write(&tmp, text).is_ok() { let _ = std::fs::rename(&tmp, &file); }
+}
+
 // ---------------- Windows helpers ----------------
 
 /// The launcher holds this mutex while it runs (single-instance guard).
@@ -248,6 +269,8 @@ fn start_install(ui: &SetupWindow) {
         s.set_step(4);
         return;
     }
+    if !s.get_terms() { return; }
+    save_terms();
     let o = Opts { dir: PathBuf::from(s.get_location().as_str()), desktop: s.get_desktop(), startmenu: s.get_startmenu(), autostart: s.get_autostart(), fresh: s.get_installed_version().is_empty() };
     run_job(ui, move |p| install(&o, p), |_, _| {});
 }
@@ -285,6 +308,10 @@ fn main() -> Result<()> {
         let w = ui.as_weak();
         s.on_minimize(move || if let Some(ui) = w.upgrade() { ui.window().set_minimized(true) });
         s.on_close(|| { let _ = slint::quit_event_loop(); });
+        s.on_open_terms(|| {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", TERMS_URL]).creation_flags(CREATE_NO_WINDOW).spawn();
+        });
         let w = ui.as_weak();
         s.on_browse(move || {
             let Some(ui) = w.upgrade() else { return };

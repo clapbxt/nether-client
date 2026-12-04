@@ -1201,7 +1201,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let theme_name = list.get(b.get_lp_theme().max(0) as usize).map(|d| d.name.clone()).unwrap_or_else(|| old.theme_name.clone());
             let accent_hex = look::parse_hex(b.get_lp_accent_hex().as_str()).map(|c| format!("#{c:06X}")).unwrap_or_else(|| old.accent_hex.clone());
             let accent = if b.get_lp_accent() == 5 && accent_hex.is_empty() { old.accent } else { b.get_lp_accent() };
-            let p = prefs::LauncherPrefs { gpu: b.get_lp_gpu(), autostart: b.get_lp_autostart(), on_launch: b.get_lp_on_launch(), on_close: b.get_lp_on_close(), calm: b.get_calm(), accent, accent_hex, theme_name, corners: b.get_lp_corners(), theme: old.theme, text: b.get_lp_text(), capes: b.get_lp_capes(), discord: b.get_lp_discord(), auto_update: b.get_lp_auto_update(), ram: old.ram, setup_done: old.setup_done, sounds: b.get_lp_sounds(), beta: b.get_lp_beta() };
+            let p = prefs::LauncherPrefs { gpu: b.get_lp_gpu(), autostart: b.get_lp_autostart(), on_launch: b.get_lp_on_launch(), on_close: b.get_lp_on_close(), calm: b.get_calm(), accent, accent_hex, theme_name, corners: b.get_lp_corners(), theme: old.theme, text: b.get_lp_text(), capes: b.get_lp_capes(), discord: b.get_lp_discord(), auto_update: b.get_lp_auto_update(), ram: old.ram, terms: old.terms.clone(), setup_done: old.setup_done, sounds: b.get_lp_sounds(), beta: b.get_lp_beta() };
             sfx::set_level(p.sounds);
             apply_look(&ui, &sh, &p);
             discord::enable(&sh.paths, p.discord);

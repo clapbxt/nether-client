@@ -7,7 +7,7 @@ use std::sync::Arc;
 use nether_core::java::{self, Source};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::{show_toast, ui_do, AppWindow, Backend, JavaRt, Link, Shared};
+use crate::{prefs, show_toast, ui_do, AppWindow, Backend, JavaRt, Link, Shared};
 
 /// Java majors the launcher uses and the game versions that want each.
 const MAJORS: [(u32, &str); 4] = [(8, "Minecraft 1.16.5 and older"), (17, "Minecraft 1.17 to 1.20.4"), (21, "Minecraft 1.20.5 to 1.21.11"), (25, "Minecraft 26.1 and newer")];
@@ -162,7 +162,28 @@ pub fn copy_sysinfo(ui: &AppWindow, sh: &Arc<Shared>) {
     });
 }
 
+/// Terms of Service and Privacy Policy: ask for them before anything else when this version wasn't accepted yet (the
+/// installer's accept counts). Snapshots skip it unless NC_SNAP_TERMS is set.
+fn terms(ui: &AppWindow, sh: &Arc<Shared>, snapshot: bool) {
+    let b = ui.global::<Backend>();
+    b.set_terms_url(prefs::TERMS_URL.into());
+    let p = prefs::load(&sh.paths);
+    let shot = std::env::var_os("NC_SNAP_TERMS").is_some();
+    b.set_terms_again(!p.terms.is_empty() || std::env::var("NC_SNAP_TERMS").is_ok_and(|v| v == "2"));
+    b.set_terms_open(if snapshot { shot } else { p.terms != prefs::TERMS_VERSION });
+    let s2 = sh.clone();
+    let weak = ui.as_weak();
+    b.on_terms_accept(move || {
+        let mut p = prefs::load(&s2.paths);
+        p.terms = prefs::TERMS_VERSION.into();
+        if let Err(e) = prefs::save(&s2.paths, &p) { crate::applog::line(&format!("saving the terms accept: {e:#}")); }
+        if let Some(ui) = weak.upgrade() { ui.global::<Backend>().set_terms_open(false); }
+    });
+    b.on_terms_exit(|| { let _ = slint::quit_event_loop(); });
+}
+
 pub fn init(ui: &AppWindow, sh: Arc<Shared>) {
+    terms(ui, &sh, cfg!(feature = "dev") && std::env::args().any(|a| a == "--snapshot"));
     let b = ui.global::<Backend>();
     refresh_java(ui, &sh);
     let root = sh.paths.root.clone();

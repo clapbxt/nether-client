@@ -22,6 +22,8 @@ export global Setup {
     in-out property <bool> autostart: false;
     in-out property <bool> launch: true;
     in-out property <bool> wipe-data: false;      // uninstall: also delete instances, worlds and settings
+    // install: the Terms of Service and Privacy Policy were accepted (INSTALL waits for it); the launcher won't ask again
+    in-out property <bool> terms: false;
     in-out property <string> data-dir;
     in-out property <float> progress;
     in-out property <string> status;
@@ -33,6 +35,7 @@ export global Setup {
     callback minimize();
     callback drag();
     callback retry();
+    callback open-terms();
 }
 
 // a checkbox row: title + one dim line, toggle on the right
@@ -132,8 +135,11 @@ export component SetupWindow inherits Window {
             Opt { x: cx; y: 212px; width: cw; title: "Desktop shortcut"; sub: "Nether Client on your desktop."; on <=> Setup.desktop; }
             Opt { x: cx; y: 270px; width: cw; title: "Start menu"; sub: "Find it from Start and Windows search."; on <=> Setup.startmenu; }
             Opt { x: cx; y: 328px; width: cw; title: "Start with Windows"; sub: "Opens in the background when you sign in. You can change it in Settings."; on <=> Setup.autostart; }
+            // the Terms of Service and Privacy Policy: accepted here or the install can't start
+            Opt { x: cx; y: 386px; width: cw; title: "Accept the Terms and Privacy Policy"; sub: "Required to install. You need to be 13 or older."; on <=> Setup.terms; }
+            LinkBtn { x: cx + cw - 64px - self.width; y: 386px + 18px; text: "READ"; clicked => { Setup.open-terms(); } }
             Btn { x: cx; y: parent.height - 92px; text: "BACK"; clicked => { Setup.step = 0; } }
-            PlayButton { x: cx + cw - 220px; y: parent.height - 100px; width: 220px; height: 56px; label: "INSTALL"; text-size: 24px; clicked => { Setup.start(); } }
+            PlayButton { x: cx + cw - 220px; y: parent.height - 100px; width: 220px; height: 56px; label: "INSTALL"; text-size: 24px; enabled: Setup.terms; clicked => { if Setup.terms { Setup.start(); } } }
         }
 
         // working (install or uninstall)

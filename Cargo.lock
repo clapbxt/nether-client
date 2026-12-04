@@ -4583,6 +4583,7 @@ dependencies = [
  "image",
  "raw-window-handle",
  "rfd",
+ "serde_json",
  "slint",
  "slint-build",
  "windows",
