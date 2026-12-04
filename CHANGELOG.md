@@ -9,6 +9,8 @@ This is the launcher's changelog. The in-game client has its own, in
 
 ## Unreleased
 
+## 0.5.0
+
 ### Launcher
 - **The Nether client is a mod now, nothing else.** The launcher no longer bundles or injects the in-game client.
   It is the Nether Client Fabric mod from Modrinth, installed like any mod; a profile without it is plain Minecraft.
