@@ -80,7 +80,8 @@ pub struct LaunchOpts {
     pub java_major: Option<u32>,
     /// Instance-specific client config (only when the instance opts out of the global one).
     pub client_config: Option<PathBuf>,
-    /// Inject the Nether client at all, and which module groups (None = all).
+    /// Add the Nether client mod first when the profile has none: the one-time move of a profile made before 0.5,
+    /// when the launcher injected the client. Module groups for link.json (None = all).
     pub client: bool,
     pub groups: Option<String>,
     /// Extra JVM arguments (per instance). A GC flag here replaces the default G1 tuning.
@@ -455,39 +456,27 @@ pub fn launch(paths: &Paths, opts: &LaunchOpts, progress: Progress) -> Result<Ch
     if opts.fullscreen { game.push("--fullscreen".into()); }
     if let Some(q) = &opts.quick_play { game.extend(quick_play_args(q, supports_quick_play(&v))); }
 
-    // client agent; dev builds may point NETHER_AGENT at another jar, NETHER_SNAPSHOT=out.png dumps a frame
-    // The bundled agent targets Java 8, so every version (LWJGL2 and LWJGL3) gets it.
-    let dev_agent = if cfg!(feature = "dev") { std::env::var("NETHER_AGENT").ok() } else { None };
-    // Fabric, Quilt and Legacy Fabric profiles run the client as a mod (clientmod) when a build supports their game
-    // version; everything else, and those profiles until such a build exists, keep the frozen agent
-    let as_mod = if dev_agent.is_none() && crate::clientmod::runs_mod(opts.loader) {
-        if opts.client {
-            progress("Checking the Nether client", 0.97);
-            crate::clientmod::ensure(&crate::download::client(), paths, &opts.game_dir, &opts.version, opts.loader)
-        } else {
-            crate::clientmod::disable(&opts.game_dir);
-            None
-        }
-    } else { None };
-    if as_mod.is_none() { crate::clientmod::remove_link(&opts.game_dir); }
-    // moved to the mod (roadmap F1): the profile's agent copy goes, so the boot-time agent update skips it too
-    else { let _ = std::fs::remove_dir_all(crate::agent::instance_dir(&opts.game_dir)); }
-    let agent = match dev_agent {
-        Some(a) if std::path::Path::new(&a).exists() => Some(PathBuf::from(a)),
-        _ if !opts.client || as_mod.is_some() => None,
-        _ => crate::agent::ensure(paths, &opts.game_dir),
-    };
+    // the Nether client is a mod like any other: a profile made before 0.5 that ran the injected client gets the mod
+    // once (opts.client), and a profile with an enabled copy in mods/ gets its link.json
+    if opts.client && crate::clientmod::runs_mod(opts.loader) && !crate::clientmod::active(&opts.game_dir) {
+        progress("Adding the Nether client mod", 0.97);
+        let _ = crate::clientmod::ensure(&crate::download::client(), paths, &opts.game_dir, &opts.version, opts.loader);
+    }
+    // leftovers of the injected client (pre-0.5): the profile's agent copy
+    let _ = std::fs::remove_dir_all(opts.game_dir.join(".nether").join("client"));
+    let as_mod = crate::clientmod::runs_mod(opts.loader) && crate::clientmod::active(&opts.game_dir);
+    if !as_mod { crate::clientmod::remove_link(&opts.game_dir); }
     // packs the launcher turned on / off, downloaded or combined -> options.txt's list (issue #22)
     crate::rpacks::sync(&opts.game_dir, v.legacy_args.is_some());
-    if as_mod.is_some() {
-        // the link the mod reads (docs/link.md in the client repo): the same values the agent gets as -Dnether.* flags
+    if as_mod {
+        // the link the mod reads (docs/link.md in the client repo)
         let capes = crate::store::config(paths)["launcher"]["capes"].as_bool().unwrap_or(true);
         let api = if capes { crate::backend::api_url() } else { String::new() };
         let prop = |k: &str| opts.extra_jvm.iter().find_map(|a| a.strip_prefix(&format!("-Dnether.{k}=")).map(String::from));
         let link = crate::clientmod::Link {
             instance: prop("instance").unwrap_or_else(|| opts.game_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             loader: prop("loader").unwrap_or_else(|| opts.loader.label().into()),
-            config: crate::agent::global_config(paths),
+            config: crate::clientmod::global_config(paths),
             instance_config: opts.client_config.clone(),
             groups: opts.groups.clone(),
             content: if api.is_empty() { String::new() } else { crate::backend::content_url() },
@@ -495,42 +484,18 @@ pub fn launch(paths: &Paths, opts: &LaunchOpts, progress: Progress) -> Result<Ch
             cos_sums: if api.is_empty() { None } else { crate::ugc::cosmetic_sums_file() },
             discord: prop("discord").unwrap_or_default(),
             dynfps: prop("dynfps").is_some_and(|v| v == "1"),
-            media: crate::agent::media_exe(paths),
+            media: crate::clientmod::media_exe(paths),
             api: api.clone(),
         };
         if let Err(e) = crate::clientmod::write_link(&opts.game_dir, &link) { eprintln!("link.json: {e:#}"); }
-        // the launcher checks in for the game, as with the agent (the mod skips its own sign-in when linked)
-        if opts.session.user_type == "msa" && !api.is_empty() {
-            let session = opts.session.clone();
-            std::thread::spawn(move || { let _ = crate::backend::hello(&crate::download::client(), &session); });
-        }
-    }
-    if let Some(a) = agent {
-        if let Some(g) = &opts.groups { jvm.insert(0, format!("-Dnether.groups={g}")); }
-        jvm.insert(0, format!("-Dnether.config={}", crate::agent::global_config(paths).display()));
-        crate::agent::ensure_pack(&opts.game_dir, if v.legacy_args.is_some() { cp.last().map(|p| p.as_path()) } else { None });
-        // capes and cosmetics (player API); unset = the agent shows none. The agent looks up the players it sees
-        // (hash prefixes only) at the API, so Settings > Privacy can turn them off (config.json launcher.capes).
-        let capes = crate::store::config(paths)["launcher"]["capes"].as_bool().unwrap_or(true);
-        let api = if capes { crate::backend::api_url() } else { String::new() };
-        if !api.is_empty() {
-            jvm.insert(0, format!("-Dnether.capeApi={api}"));
-            // agents before the catalog merge only draw capes when this is set; current ones ignore it
-            jvm.insert(0, format!("-Dnether.capeContent={}", crate::backend::content_url()));
-            // checksums of this player's own items (private uploads too); public ones the agent checks with the API
-            if let Some(f) = crate::ugc::cape_sums_file() { jvm.insert(0, format!("-Dnether.capeSums={}", f.display())); }
-            if let Some(f) = crate::ugc::cosmetic_sums_file() { jvm.insert(0, format!("-Dnether.cosSums={}", f.display())); }
-        }
         // check in as a Nether player so others see the nametag icon (background, best effort; the API never gets the
-        // Minecraft token, see backend::hello)
+        // Minecraft token, see backend::hello). The mod skips its own sign-in when linked.
         if opts.session.user_type == "msa" && !api.is_empty() {
             let session = opts.session.clone();
             std::thread::spawn(move || { let _ = crate::backend::hello(&crate::download::client(), &session); });
         }
-        if let Some(i) = &opts.client_config { jvm.insert(0, format!("-Dnether.instanceConfig={}", i.display())); }
-        jvm.insert(0, format!("-javaagent:{}", a.display()));
     }
-    // dev only: the agent writes a frame to this path
+    // dev only: the client writes a frame to this path
     if cfg!(feature = "dev") { if let Ok(s) = std::env::var("NETHER_SNAPSHOT") { jvm.insert(0, format!("-Dnether.snapshot={s}")); } }
 
     let log_dir = opts.game_dir.join("logs");

@@ -1,18 +1,17 @@
-//! The Nether client as a Fabric mod (split roadmap E1, E2). Fabric, Quilt and Legacy Fabric profiles with the Nether
-//! client on get the mod (`id: "nether"`, one jar for every supported game version, no Fabric API needed) in `mods/`
-//! instead of the `-javaagent`, and a `config/nether/link.json` written right before each launch (the contract in
-//! github.com/clapbxt/nether-agent `docs/link.md`).
+//! The Nether client is a Fabric mod (`id: "nether"`, one jar for every supported game version, no Fabric API needed),
+//! installed into `mods/` like any other mod. The launcher bundles no client and injects nothing: a profile whose
+//! `mods/` holds an enabled copy gets `config/nether/link.json` written right before each launch (the contract in
+//! github.com/clapbxt/nether-agent `docs/link.md`); any other profile is plain Minecraft.
 //!
-//! Where the jar comes from, newest first:
+//! [`ensure`] only runs once per profile, to move a profile made before 0.5 (when the launcher injected the client
+//! as a Java agent) onto the mod. Where the jar comes from, newest first:
 //! 1. the Modrinth project (`SLUGS`), accepted only when its source link is the client repo, verified by Modrinth's
 //!    sha512 like every mod;
 //! 2. the client repo's GitHub releases (`nether-fabric-<version>.jar`), checked against the sha256 digest GitHub
 //!    lists for the asset;
 //! 3. the copy already in `mods/` (offline).
 //!
-//! No build for the profile's game version (or nothing published yet) = `ensure` returns None and launch falls back
-//! to the frozen agent, so nothing stops working during the move. A profile with the client off gets the mod
-//! disabled (`.jar.disabled`), never deleted.
+//! No build for the profile's game version = `ensure` returns None and the profile plays without the client.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,6 +26,12 @@ use crate::paths::Paths;
 
 /// The mod id in its fabric.mod.json.
 pub const MOD_ID: &str = "nether";
+/// The mod's Modrinth project id (slug `nether-client`); New instance > Modded pins it first in the mods list.
+pub const MODRINTH_ID: &str = "Hag4YQYI";
+/// The public repo the mod is built from (its GitHub releases carry the jars too).
+pub const CLIENT_REPO: &str = "clapbxt/nether-agent";
+/// `nether-media.exe` (crates/media, built by build.rs): the mod's now-playing helper, pointed to by link.json.
+static MEDIA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nether-media.exe"));
 /// Modrinth slugs the project may have (the first that exists and points at the client repo wins).
 const SLUGS: &[&str] = &["nether", "nether-client"];
 /// A project or release must come from here.
@@ -36,6 +41,24 @@ pub const LINK_VERSION: u32 = 1;
 
 /// Loaders that run the mod (Quilt runs Fabric mods).
 pub fn runs_mod(l: Loader) -> bool { matches!(l, Loader::Fabric | Loader::Quilt | Loader::LegacyFabric) }
+
+/// The client's config shared by every instance (link.json `config`); the mod edits it in game (Right Shift).
+pub fn global_config(paths: &Paths) -> PathBuf { paths.root.join("client").join("global.json") }
+
+/// The now-playing helper in the launcher's own data folder (link.json `media`). Windows only; None when this build
+/// carries no helper.
+pub fn media_exe(paths: &Paths) -> Option<PathBuf> {
+    if !cfg!(windows) || MEDIA.is_empty() { return None; }
+    let p = paths.root.join("client").join("nether-media.exe");
+    if std::fs::read(&p).ok().as_deref() != Some(MEDIA) {
+        std::fs::create_dir_all(p.parent()?).ok()?;
+        std::fs::write(&p, MEDIA).ok()?;
+    }
+    Some(p)
+}
+
+/// The profile's `mods/` holds an enabled copy of the mod: it gets a link.json and the launcher checks in for it.
+pub fn active(game_dir: &Path) -> bool { installed(&game_dir.join("mods")).iter().any(|(_, on)| *on) }
 
 /// (mod id, version, supported game versions) from a jar's fabric.mod.json. An empty list = any version.
 fn jar_info(p: &Path) -> Option<(String, String, Vec<String>)> {
@@ -70,8 +93,9 @@ fn installed(mods: &Path) -> Vec<(PathBuf, bool)> {
     }).collect()
 }
 
-/// Turn the mod off in a profile whose Nether client is off (renamed to `.jar.disabled`, like the Mods page does).
-pub fn disable(game_dir: &Path) {
+/// Turn the mod off (renamed to `.jar.disabled`, like the Mods page does).
+#[cfg(test)]
+fn disable(game_dir: &Path) {
     for (p, on) in installed(&game_dir.join("mods")) {
         if on { let _ = std::fs::rename(&p, PathBuf::from(format!("{}.disabled", p.display()))); }
     }
@@ -105,13 +129,22 @@ fn modrinth_build(c: &Client, mc: &str, legacy: bool) -> Option<Build> {
     None
 }
 
+/// Modrinth has a build of the mod for this game version + Modrinth loader ("fabric", "quilt"; Fabric 1.8.9 means
+/// Legacy Fabric). Err = Modrinth couldn't be asked. New instance > Modded shows its pinned row only when this is true.
+pub fn build_for(c: &Client, mc: &str, loader: &str) -> Result<bool> {
+    let loaders = match loader { "quilt" => json!(["quilt", "fabric"]), _ => json!(["fabric", "legacy-fabric"]) };
+    let q = [("game_versions", json!([mc]).to_string()), ("loaders", loaders.to_string())];
+    let vs = crate::download::get_cached(c, &format!("https://api.modrinth.com/v2/project/{MODRINTH_ID}/version"), &q, Duration::from_secs(30 * 60))?;
+    Ok(vs.as_array().is_some_and(|a| !a.is_empty()))
+}
+
 /// The Fabric jar of the newest client release on GitHub (`nether-fabric-<version>.jar`).
 fn github_build(c: &Client) -> Option<Build> {
-    let r = crate::download::get_cached(c, &format!("https://api.github.com/repos/{}/releases/latest", crate::agent::CLIENT_REPO), &[], Duration::from_secs(30 * 60)).ok()?;
+    let r = crate::download::get_cached(c, &format!("https://api.github.com/repos/{}/releases/latest", CLIENT_REPO), &[], Duration::from_secs(30 * 60)).ok()?;
     let a = r["assets"].as_array()?.iter().find(|a| a["name"].as_str().is_some_and(|n| n.starts_with("nether-fabric-") && n.ends_with(".jar")))?;
     let file = a["name"].as_str()?.to_string();
     let url = a["browser_download_url"].as_str()?.to_string();
-    if !url.starts_with(&format!("https://github.com/{}/releases/download/", crate::agent::CLIENT_REPO)) { return None; }
+    if !url.starts_with(&format!("https://github.com/{}/releases/download/", CLIENT_REPO)) { return None; }
     Some(Build {
         version: file.trim_start_matches("nether-fabric-").trim_end_matches(".jar").into(),
         file, url, sha512: None,
@@ -139,11 +172,12 @@ fn fetch(c: &Client, paths: &Paths, b: &Build) -> Result<PathBuf> {
 
 /// Make sure `game_dir/mods` holds a working copy of the mod for `mc`: the newest published build that supports it,
 /// replacing older copies, or the copy already there when nothing newer can be reached. None = no build supports
-/// this game version (the caller uses the agent instead).
+/// this game version.
 pub fn ensure(c: &Client, paths: &Paths, game_dir: &Path, mc: &str, loader: Loader) -> Option<PathBuf> {
     let mods = game_dir.join("mods");
     let have = installed(&mods);
-    let legacy = loader == Loader::LegacyFabric;
+    // a "Fabric" 1.8.9 / 1.12.2 profile runs on Legacy Fabric (launch::pre_fabric)
+    let legacy = loader == Loader::LegacyFabric || crate::launch::pre_fabric(mc);
     let candidates = [modrinth_build(c, mc, legacy), github_build(c)];
     for b in candidates.into_iter().flatten() {
         // a copy of this exact build is already there: just make sure it is on

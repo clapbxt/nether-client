@@ -17,7 +17,6 @@ crates/
   installer/    NetherClientSetup.exe (setup wizard, uninstall, update applier)
 art/            brand art used by the README, launcher and site
 docs/           this documentation
-client.lock     the in-game client release bundled as the offline fallback (crates/core/build.rs)
 .github/        CI (build and test), dependency audit, Dependabot
 ```
 

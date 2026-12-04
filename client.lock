@@ -1,8 +1,0 @@
-# The in-game client release bundled into launcher builds as the offline fallback (crates/core/build.rs).
-# Players get newer client releases without a launcher update; this only sets what a fresh install starts with.
-# Update it after a client release: version, then the sha256 of each release asset (from its client.json and the
-# release page). Empty version = nothing pinned (a build then uses ../nether_agent/build if it is there).
-version = 1.0.3
-nether-agent.jar = 0f8a5d28738e7282489401161f0518be1f069340a9a8550dbe4057f27856c8f8
-nether-agent-boot.jar = cff2cc10bb62b4fdd4fc44d845a64050ac9c6ce8ae82a1c45e843ee45e003db1
-client.json = f670cde4e3d06ff3e900ae4074e655473e30443c09a09b52d771eb673c1e8633

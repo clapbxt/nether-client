@@ -47,8 +47,8 @@ const ARMOR_WORDS: [&str; 8] = ["helmet", "chestplate", "leggings", "boots", "el
 const RANGED_WORDS: [&str; 7] = ["bow", "crossbow", "arrow", "trident", "firework", "projectile", "quiver"];
 const FOOD_WORDS: [&str; 25] = ["apple", "bread", "beef", "steak", "porkchop", "chicken", "mutton", "rabbit", "cod", "salmon", "potato", "carrot",
     "melon", "cookie", "pie", "stew", "soup", "berries", "honey", "chorus", "kelp", "cake", "beetroot", "pufferfish", "tropical"];
-/// Built-in pack the launcher writes itself; never a combiner source.
-const SKIP: [&str; 1] = [crate::agent::PACK];
+/// The icon pack launchers before 0.5 wrote into every profile; never a combiner source.
+const SKIP: [&str; 1] = ["Nether Client"];
 const MAX_DEPENDENCY_FILES: usize = 4000;
 
 /// Category of a pack entry; `None` outside `assets/<namespace>/` (pack.mcmeta, pack.png, ...).

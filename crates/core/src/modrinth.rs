@@ -471,7 +471,8 @@ fn install_version(c: &Client, v: &Value, mc: &str, loader: Option<&str>, dir: &
 /// Loaders whose builds run on `l`: a Paper server also runs Spigot and Bukkit plugins.
 /// Loaders whose builds run on `l`: Paper takes Spigot/Bukkit plugins, Quilt runs Fabric mods.
 fn loader_set(l: &str) -> Vec<&str> {
-    match l { "paper" => vec!["paper", "spigot", "bukkit"], "quilt" => vec!["quilt", "fabric"], _ => vec![l] }
+    // Fabric on 1.8.9 / 1.12.2 runs on Legacy Fabric, whose builds Modrinth files under their own loader
+    match l { "paper" => vec!["paper", "spigot", "bukkit"], "quilt" => vec!["quilt", "fabric"], "fabric" => vec!["fabric", "legacy-fabric"], _ => vec![l] }
 }
 
 /// True when a version built for `loaders` runs on loader `l`.
@@ -514,5 +515,7 @@ mod tests {
         let f = vec!["fabric".to_string()];
         assert!(loader_fits("quilt", &f) && loader_fits("fabric", &f));
         assert!(!loader_fits("fabric", &["quilt".to_string()]) && !loader_fits("forge", &f));
+        // Fabric 1.8.9 / 1.12.2 profiles run on Legacy Fabric: its builds fit them (the Nether client has one)
+        assert!(loader_fits("fabric", &["legacy-fabric".to_string()]) && !loader_fits("forge", &["legacy-fabric".to_string()]));
     }
 }

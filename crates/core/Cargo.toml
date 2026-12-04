@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-# developer switches (offline launch via NETHER_DEV_OFFLINE, NETHER_AGENT jar override); never in shipped builds
+# developer switches (offline launch via NETHER_DEV_OFFLINE); never in shipped builds
 dev = ["nether-auth/dev", "nether-social/dev"]
 
 [dependencies]
@@ -39,6 +39,3 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 # AVIF textures in cosmetic uploads (Lunar uses some): Windows' own decoder (AV1 Video Extension)
 windows = { version = "0.62", features = ["Foundation", "Graphics_Imaging", "Storage_Streams"] }
 
-
-[build-dependencies]
-sha2 = "0.10"

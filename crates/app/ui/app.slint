@@ -148,7 +148,7 @@ export component AppWindow inherits Window {
         x: 0px; y: 0px; width: root.width; height: root.height; focus-on-click: false;
         // Ctrl+K works from anywhere, a focused text field included
         capture-key-pressed(e) => {
-            if e.modifiers.control && (e.text == "k" || e.text == "K") && !Backend.gate-open && !Setup.open { Backend.pal-show(); return accept; }
+            if e.modifiers.control && (e.text == "k" || e.text == "K") && !Backend.gate-open && !Setup.open && !Backend.terms-open { Backend.pal-show(); return accept; }
             return reject;
         }
         key-pressed(e) => {
@@ -160,7 +160,7 @@ export component AppWindow inherits Window {
                 if Backend.peek-open { Backend.peek-open = false; return accept; }
                 return reject;
             }
-            if !e.modifiers.control || Backend.gate-open || Setup.open { return reject; }
+            if !e.modifiers.control || Backend.gate-open || Setup.open || Backend.terms-open { return reject; }
             if e.text == "," { root.open-idx = -1; root.tab = 6; return accept; }
             if e.text == "n" || e.text == "N" { Backend.create-open = true; root.open-idx = -1; root.tab = 1; return accept; }
             if e.text == "1" { root.open-idx = -1; root.tab = 0; return accept; }
@@ -842,6 +842,38 @@ export component AppWindow inherits Window {
                 Rectangle { x: 0px; y: parent.height - 40px; width: parent.width; height: 1px; background: Theme.ln; }
                 Text { x: 22px; y: parent.height - 40px; height: 40px; text: "↑ ↓  move     ENTER  open     ESC  close"; color: Theme.mut; font-family: Theme.mono; font-size: 11px * Theme.ts; vertical-alignment: center; }
                 Text { x: parent.width - 22px - self.width; y: parent.height - 40px; height: 40px; text: "CTRL + K"; color: Theme.mut; font-family: Theme.mono; font-size: 11px * Theme.ts; vertical-alignment: center; }
+            }
+        }
+
+        // ---------- Terms of Service and Privacy Policy: accepted before anything else (first start, and after they change) ----------
+        if Backend.terms-open: Rectangle {
+            x: 0px; y: 0px; width: root.W; height: root.H;
+            background: #000000e0;
+            TouchArea { scroll-event(e) => { accept } }
+            // holds focus so no shortcut reaches the launcher underneath
+            tf := FocusScope { init => { tf.focus(); } key-pressed(e) => { accept } }
+            Rectangle {
+                x: (root.W - 620px) / 2; y: (root.H - self.height) / 2 - 24px; width: 620px; height: 352px;
+                background: Theme.s2; border-width: 1px; border-color: Theme.ln2; border-radius: Theme.r2; clip: true;
+                TouchArea { }
+                Rectangle { y: 0px; height: 3px; background: Theme.red2; }
+                Eyebrow { x: 36px; y: 34px; text: Backend.terms-again ? "WE UPDATED OUR TERMS" : "BEFORE YOU PLAY"; }
+                Text { x: 36px; y: 54px; width: parent.width - 72px; text: "TERMS & PRIVACY"; color: Theme.tx; font-family: Theme.pix; font-size: 32px; font-weight: 800; overflow: elide; }
+                Text { x: 36px; y: 108px; width: parent.width - 72px; wrap: word-wrap; color: Theme.dim; font-family: Theme.ui; font-size: 14px * Theme.ts;
+                    text: (Backend.terms-again ? "Our Terms of Service and Privacy Policy changed. " : "")
+                        + "To use Nether Client, please read and accept our Terms of Service and Privacy Policy. They say what you agree to, what Nether stores and which services it talks to. You need to be 13 or older."; }
+                // the page, as a quiet card you can click
+                Rectangle {
+                    x: 36px; y: 196px; width: parent.width - 72px; height: 56px; background: lta.has-hover ? Theme.s3 : Theme.s1;
+                    border-width: 1px; border-color: lta.has-hover ? Theme.ln2 : Theme.ln; border-radius: Theme.r2;
+                    animate background, border-color { duration: Theme.fast; }
+                    Text { x: 20px; y: 9px; text: "TERMS OF SERVICE AND PRIVACY POLICY"; color: Theme.mut; font-family: Theme.ui; font-size: 11px * Theme.ts; font-weight: 600; letter-spacing: 0.8px; }
+                    Text { x: 20px; y: 27px; width: parent.width - 64px; text: "nether.clapbxt.com/terms"; color: Theme.ice; font-family: Theme.mono; font-size: 14px * Theme.ts; overflow: elide; }
+                    Icon { x: parent.width - 34px; y: 20px; d: Ico.ext; tint: lta.has-hover ? Theme.tx : Theme.dim; }
+                    lta := TouchArea { mouse-cursor: pointer; clicked => { Backend.open-url(Backend.terms-url); } }
+                }
+                Btn { x: 36px; y: parent.height - 66px; height: 42px; solid: true; icon: Ico.check; text: "ACCEPT AND CONTINUE"; clicked => { Backend.terms-accept(); } }
+                LinkBtn { x: parent.width - 36px - self.width; y: parent.height - 59px; text: "EXIT"; clicked => { Backend.terms-exit(); } }
             }
         }
 

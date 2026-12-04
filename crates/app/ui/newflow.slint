@@ -1,10 +1,10 @@
-// New-instance walkthrough (2026-11-26): QUICK (a version, then Fabric + the Nether client + performance mods),
-// MANUAL (version -> loader -> Nether on / off -> first mods + performance mods -> resource packs), MODPACK (search
-// Modrinth for a pack -> Nether on / off) or HORIZON (adds Horizon to the list: nothing to choose). Shown on Play in
-// place of the instance list while there is nothing to play, and as the NEW INSTANCE dialog.
+// New-instance walkthrough (2026-12-04): VANILLA (a version), MODDED (version -> loader -> mods, the Nether client
+// mod pinned first, plus performance mods), MODPACK (a Modrinth pack, set up as it ships) or HORIZON (adds Horizon to
+// the list: nothing to choose). The launcher injects nothing: the Nether client is a mod like any other. Shown on Play
+// in place of the instance list while there is nothing to play, and as the NEW INSTANCE dialog.
 // Logic: crates/app/src/newflow.rs.
 import { Theme } from "theme.slint";
-import { Backend, NewInst, Wizard, Row } from "structs.slint";
+import { Backend, NewInst, Row } from "structs.slint";
 import { Btn, LinkBtn, Chip, ModIcon, Icon, Ico, IconBtn, Field, Toggle, Heading, Pill, QuietBtn, MiniPill } from "components.slint";
 
 // A choice card (in-game card look, 2026-11-27): quiet plate + hairline that lifts on hover; picked = accent ring and
@@ -49,11 +49,10 @@ component Choice inherits Rectangle {
     ta := TouchArea { mouse-cursor: root.ok ? pointer : default; clicked => { if root.ok { root.chosen(); } } double-clicked => { if root.ok { root.chosen-twice(); } } }
 }
 
-// Versions as a grid of chips, newest first. dot = the Nether client runs on it (any loader).
+// Versions as a grid of chips, newest first.
 component VersionGrid inherits Rectangle {
     in property <[string]> vers;
     in-out property <int> current;
-    in property <bool> dots;
     callback twice();
     property <int> cols: 7;
     Flickable {
@@ -65,25 +64,26 @@ component VersionGrid inherits Rectangle {
             animate background { duration: Theme.fast; }
             Text { text: v; color: root.current == i ? white : (vt.has-hover ? Theme.tx : Theme.dim); font-family: Theme.ui; font-size: 15px * Theme.ts; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
             if v == Backend.new-version: Text { x: 8px; y: 4px; text: "New"; color: root.current == i ? #ffffffc0 : Theme.redtx; font-family: Theme.ui; font-size: 10px * Theme.ts; font-weight: 600; }
-            if root.dots && Backend.nether-ok(v, "Vanilla"): Rectangle { x: parent.width - 13px; y: 7px; width: 6px; height: 6px; border-radius: 3px; background: root.current == i ? white : Theme.red2; }
             vt := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; } double-clicked => { root.current = i; root.twice(); } }
         }
     }
 }
 
-// A Modrinth project with a check box (mods and resource packs steps).
+// A Modrinth project with a check box (mods step, modpacks). pinned = the Nether client's row: an accent edge.
 component PickRow inherits Rectangle {
     in property <Row> r;
+    in property <bool> pinned;
     callback toggled();
     callback twice();
     border-radius: Theme.r2;
     background: ta.has-hover ? Theme.s3 : Theme.s2;
     border-width: 1px; border-color: root.r.on ? Theme.red.with-alpha(0.6) : (ta.has-hover ? Theme.ln2 : Theme.ln);
     animate background, border-color { duration: Theme.fast; }
-    ModIcon { x: 10px; y: (parent.height - self.height) / 2; src: root.r.icon; has: root.r.has-icon; }
+    ModIcon { x: 10px; y: (parent.height - self.height) / 2; src: root.pinned ? @image-url("assets/nether-logo.svg") : root.r.icon; has: root.pinned || root.r.has-icon; }
     Text { x: 60px; y: 9px; width: parent.width - 150px; text: root.r.name; color: Theme.tx; font-family: Theme.ui; font-size: 14px * Theme.ts; font-weight: 600; overflow: elide; }
     Text { x: 60px; y: 31px; width: parent.width - 112px; text: root.r.sub; color: Theme.mut; font-family: Theme.ui; font-size: 11px * Theme.ts; overflow: elide; }
-    Text { x: parent.width - 132px; y: 9px; width: 80px; text: root.r.meta; color: Theme.mut; font-family: Theme.ui; font-size: 12px * Theme.ts; horizontal-alignment: right; }
+    Text { x: parent.width - 132px; y: 9px; width: 80px; text: root.r.meta; color: root.pinned ? Theme.redtx : Theme.mut; font-family: Theme.ui; font-size: 12px * Theme.ts; horizontal-alignment: right; }
+    if root.pinned: Rectangle { x: 0px; y: 10px; width: 3px; height: parent.height - 20px; border-radius: 2px; background: Theme.red2; }
     MiniPill { x: parent.width - 44px; y: (parent.height - self.height) / 2; on: root.r.on; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } double-clicked => { root.twice(); } }
 }
@@ -96,66 +96,48 @@ export component CreateFlow inherits Rectangle {
     callback go-discover();
     callback go-import();
 
-    // 0 = pick a way, 1 = quick, 2 = manual, 3 = modpack, 4 = Horizon
+    // 0 = pick a way, 1 = Vanilla, 2 = Modded, 3 = Modpack, 4 = Horizon
     in-out property <int> mode: 0;
     callback horizon-made();
-    // modpack: 0 pick a pack, 1 Nether on / off
-    in-out property <int> pstep: 0;
     property <string> pquery;
     in-out property <Row> pack;
     property <Row> no-pack;
-    property <bool> pnether: true;
-    property <bool> pnether-on: root.pnether && root.pack.path == "";
-    // manual: 0 version, 1 loader, 2 Nether, 3 mods, 4 resource packs
+    // Modded: 0 version, 1 loader, 2 mods
     in-out property <int> step: 0;
-    property <int> qi: 0;
     property <int> vi: 0;
+    // Modded loaders: 1 Fabric, 2 Forge, 3 NeoForge (NewInst numbering; 0 Vanilla is its own way)
     property <int> loader: 1;
-    property <bool> nether: true;
     // the version + loader the performance boxes were filled for (they keep their ticks until either changes)
     property <string> perf-key;
     property <string> name;
     property <string> query;
     property <[string]> loader-names: ["Vanilla", "Fabric", "Forge", "NeoForge"];
-    property <string> qver: Backend.nether-fabric-versions.length > 0 ? Backend.nether-fabric-versions[Math.min(root.qi, Backend.nether-fabric-versions.length - 1)] : "";
     property <string> ver: Backend.mc-versions.length > 0 ? Backend.mc-versions[Math.min(root.vi, Backend.mc-versions.length - 1)] : "";
-    property <string> lname: root.loader-names[root.loader];
-    property <string> why: NewInst.nether-why(root.ver, root.loader);
-    property <bool> nether-on: root.nether && root.why == "";
+    property <string> lname: root.mode == 1 ? "Vanilla" : root.loader-names[root.loader];
     property <int> picked-n: NewInst.picked.length;
     property <length> body-y: root.mode == 2 ? 186px : 146px;
     property <length> body-h: root.height - root.body-y - 96px;
 
     public function reset() {
-        root.mode = 0; root.step = 0; root.qi = 0; root.vi = 0; root.loader = 1; root.nether = true; root.perf-key = "";
+        root.mode = 0; root.step = 0; root.vi = 0; root.loader = 1; root.perf-key = "";
         root.name = ""; root.query = "";
-        root.pstep = 0; root.pquery = ""; root.pack = root.no-pack; root.pnether = true;
+        root.pquery = ""; root.pack = root.no-pack;
         NewInst.reset();
-        Wizard.load-rps("");
     }
     function go(to: int) {
-        // Vanilla loads no mods: skip the mods step both ways
-        let s = to == 3 && root.loader == 0 ? (root.step < 3 ? 4 : 2) : to;
-        // a loader this version has no build for: Fabric, else Vanilla
-        if s == 1 && !NewInst.loader-ok(root.ver, root.loader) { root.loader = NewInst.loader-ok(root.ver, 1) ? 1 : 0; }
-        // moving on from the loader: Nether on wherever it can run
-        if s == 2 && root.step == 1 { root.nether = NewInst.nether-why(root.ver, root.loader) == ""; }
-        if s == 3 {
+        // a loader this version has no build for: Fabric, else the first that has one
+        if to == 1 && !NewInst.loader-ok(root.ver, root.loader) { root.loader = NewInst.loader-ok(root.ver, 1) ? 1 : (NewInst.loader-ok(root.ver, 2) ? 2 : 3); }
+        if to == 2 {
             if root.perf-key != root.ver + "|" + root.loader { root.perf-key = root.ver + "|" + root.loader; NewInst.load-perf(root.ver, root.loader); }
             NewInst.load-mods(root.ver, root.loader, root.query);
         }
-        if s == 4 {
-            Wizard.load-rps(root.ver);
-            if root.name == "" { root.name = NewInst.free-name(root.lname + " " + root.ver); }
-        }
-        root.step = s;
+        root.step = to;
     }
     function back() {
-        if root.mode == 3 && root.pstep == 1 { root.pstep = 0; }
-        else if root.mode != 2 || root.step == 0 { root.mode = 0; } else { root.go(root.step - 1); }
+        if root.mode != 2 || root.step == 0 { root.mode = 0; root.name = ""; } else { root.go(root.step - 1); }
     }
     function pick-mode(m: int) {
-        root.mode = m; root.step = 0; root.pstep = 0;
+        root.mode = m; root.step = 0; root.name = "";
         if m == 3 { NewInst.load-packs(root.pquery); }
     }
     function make(play: bool) {
@@ -164,27 +146,26 @@ export component CreateFlow inherits Rectangle {
             if play { Backend.hz-play(); }
             root.horizon-made();
         } else if root.mode == 3 {
-            if root.pack.id != "" && NewInst.create-pack(root.pack.id, root.pack.name, root.pnether-on, play) { root.created(); }
+            if root.pack.id != "" && NewInst.create-pack(root.pack.id, root.pack.name, play) { root.created(); }
         } else if root.mode == 1 {
-            if root.qver != "" && NewInst.create(NewInst.free-name("Nether " + root.qver), root.qver, 1, true, 1, play) { root.created(); }
+            if root.name == "" { root.name = NewInst.free-name("Vanilla " + root.ver); }
+            if root.ver != "" && NewInst.create(root.name, root.ver, 0, 0, play) { root.created(); }
         } else {
             if root.name == "" { root.name = NewInst.free-name(root.lname + " " + root.ver); }
-            if root.ver != "" && NewInst.create(root.name, root.ver, root.loader, root.nether-on, root.loader != 0 ? 2 : 0, play) { root.created(); }
+            if root.ver != "" && NewInst.create(root.name, root.ver, root.loader, 2, play) { root.created(); }
         }
     }
 
     init => {
         root.reset();
-        // captures: open on a given screen
+        // captures: open on a given screen (1 Vanilla, 2-4 Modded steps, 5 Modpack, 6 Horizon)
         if NewInst.snap >= 1 {
-            root.mode = NewInst.snap == 1 ? 1 : 2;
             root.vi = NewInst.snap-vi;
-            root.qi = NewInst.snap-vi;
-            root.loader = NewInst.snap-loader;
-            if NewInst.snap >= 3 { root.step = 1; }
-            if NewInst.snap >= 4 { root.go(2); }
-            if NewInst.snap >= 5 { root.go(3); }
-            if NewInst.snap >= 6 { root.go(4); }
+            root.loader = Math.max(1, NewInst.snap-loader);
+            if NewInst.snap == 1 { root.mode = 1; }
+            if NewInst.snap >= 2 && NewInst.snap <= 4 { root.mode = 2; root.go(NewInst.snap - 2); }
+            if NewInst.snap == 5 { root.pick-mode(3); }
+            if NewInst.snap == 6 { root.mode = 4; }
         }
     }
     background: Theme.s1; border-radius: Theme.r2;
@@ -196,44 +177,39 @@ export component CreateFlow inherits Rectangle {
     // ---------- header (in-game screen header) ----------
     if root.mode != 0: QuietBtn { x: 14px; y: 14px; d: Ico.back; tip: "Back"; clicked => { root.back(); } }
     ft := Text { x: root.mode != 0 ? 54px : 22px; y: 0px; height: 60px; vertical-alignment: center; color: Theme.tx; font-family: Theme.pix; font-size: 24px; font-weight: 700;
-        text: root.mode == 0 ? (root.inline ? "WELCOME TO NETHER" : "NEW INSTANCE") : (root.mode == 1 ? "QUICK SETUP" : (root.mode == 3 ? "Modpack" : (root.mode == 4 ? "HORIZON" : "MANUAL SETUP"))); }
+        text: root.mode == 0 ? (root.inline ? "WELCOME TO NETHER" : "NEW INSTANCE") : (root.mode == 1 ? "VANILLA" : (root.mode == 3 ? "MODPACK" : (root.mode == 4 ? "HORIZON" : "MODDED"))); }
     Text { x: ft.x + ft.preferred-width + 14px; y: 0px; height: 60px; vertical-alignment: center; color: Theme.mut; font-family: Theme.ui; font-size: 13px * Theme.ts;
-        text: root.mode == 2 ? "Step \{root.step + 1} of 5" : (root.mode == 3 ? "Step \{root.pstep + 1} of 2" : (root.mode == 1 ? "One step" : (root.mode == 4 ? "Experimental" : ""))); }
+        text: root.mode == 2 ? "Step \{root.step + 1} of 3" : (root.mode == 1 || root.mode == 3 ? "One step" : (root.mode == 4 ? "Experimental" : "")); }
     if !root.inline: QuietBtn { x: parent.width - 46px; y: 14px; d: Ico.close; tip: "Close"; clicked => { root.closed(); } }
     Rectangle { y: 60px; height: 1px; background: Theme.ln; }
 
     // the question, then one line on it
     Text { x: 32px; y: 78px; width: parent.width - 64px; height: 26px; vertical-alignment: center; overflow: elide; color: Theme.tx; font-family: Theme.ui; font-size: 20px * Theme.ts; font-weight: 700;
-        text: root.mode == 0 ? (root.inline ? "Let's set up your game" : "How do you want to start?")
+        text: root.mode == 0 ? (root.inline ? "Let's set up your game" : "What kind of instance?")
             : (root.mode == 1 ? "Pick a version"
-            : (root.mode == 3 ? (root.pstep == 0 ? "Pick a modpack" : "Nether client")
+            : (root.mode == 3 ? "Pick a modpack"
             : (root.mode == 4 ? "Minecraft in Rust"
-            : (root.step == 0 ? "Pick a version" : (root.step == 1 ? "Pick a loader" : (root.step == 2 ? "Nether client" : (root.step == 3 ? "Your first mods" : "Resource packs"))))))); }
+            : (root.step == 0 ? "Pick a version" : (root.step == 1 ? "Pick a loader" : "Install mods"))))); }
     Text { x: 32px; y: 106px; width: parent.width - 64px; height: 20px; vertical-alignment: center; overflow: elide; color: Theme.dim; font-family: Theme.ui; font-size: 14px * Theme.ts;
-        text: root.mode == 0 ? "Quick gets you playing in one step. Manual lets you choose everything."
-            : (root.mode == 1 ? "Fabric with the Nether client and performance mods, ready to play. Newest first."
-            : (root.mode == 3 ? (root.pstep == 0 ? "Modpacks from Modrinth, most downloaded first. Search for one by name."
-                : root.pack.name + (root.pack.mc != "" ? " (" + root.pack.mc + (root.pack.ver != "" ? " " + root.pack.ver : "") + ")" : "") + ". You can switch it later on the instance page.")
+        text: root.mode == 0 ? "Plain Minecraft, your own mods, a ready-made modpack, or Horizon."
+            : (root.mode == 1 ? "Minecraft exactly as Mojang ships it. Every release, newest first."
+            : (root.mode == 3 ? "Modpacks from Modrinth, most downloaded first. The pack is set up exactly as its makers ship it."
             : (root.mode == 4 ? "Minecraft: Java Edition 26.3, rewritten from scratch in Rust. Nothing to set up: it plays as it is."
-            : (root.step == 0 ? "Every Minecraft release, newest first. A dot means the Nether client runs on it."
+            : (root.step == 0 ? "Every Minecraft release, newest first."
             : (root.step == 1 ? "What runs your mods. Fabric suits most players; pick Forge or NeoForge for big content mods."
-            : (root.step == 2 ? "Minecraft " + root.ver + " with " + root.lname + ". You can switch it later on the instance page."
-            : (root.step == 3 ? "Popular " + root.lname + " mods for " + root.ver + ". Pick any to download with the instance, or skip."
-            : "Popular packs for " + root.ver + ". Pick any to download with the instance, or skip."))))))); }
+            : "Popular " + root.lname + " mods for " + root.ver + ". Pick any to download with the instance, or add them later."))))); }
 
-    // ---------- manual: the steps as in-game pills (done = a tick, open = the accent) ----------
+    // ---------- modded: the steps as in-game pills (done = a tick, open = the accent) ----------
     if root.mode == 2: HorizontalLayout {
         x: 32px; y: 138px; height: 30px; spacing: 6px; alignment: start;
-        for st[i] in ["Version", "Loader", "Nether", "Mods", "Resource packs"]: Pill {
-            property <bool> skip: i == 3 && root.loader == 0;
-            text: st; icon: i < root.step && !self.skip ? Ico.check : ""; count: i < root.step ? "" : "\{i + 1}";
+        for st[i] in ["Version", "Loader", "Mods"]: Pill {
+            text: st; icon: i < root.step ? Ico.check : ""; count: i < root.step ? "" : "\{i + 1}";
             on: root.step == i;
-            opacity: self.skip ? 0.35 : 1;
-            clicked => { if i < root.step && !self.skip { root.step = i; } }
+            clicked => { if i < root.step { root.go(i); } }
         }
     }
 
-    // ---------- 0: quick, manual, modpack or Horizon (2 x 2) ----------
+    // ---------- 0: Vanilla, Modded, Modpack or Horizon (2 x 2) ----------
     if root.mode == 0: Rectangle {
         x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
         property <length> tw: (self.width - 16px) / 2;
@@ -241,28 +217,28 @@ export component CreateFlow inherits Rectangle {
         property <length> ty: (self.height - 2 * self.th - 16px) / 2;
         Choice {
             x: 0px; y: parent.ty; width: parent.tw; height: parent.th; compact: true;
-            title: "Quick"; tag: "Recommended";
-            text: "Pick a version and you're ready. We set up the rest.";
-            lines: ["Fabric, the light and fast loader", "Nether client on: HUD, zoom, cosmetics, friends", "Performance mods: Sodium, Lithium and more"];
-            foot: "Two clicks. Change anything later.";
+            title: "Vanilla";
+            text: "Minecraft exactly as Mojang ships it.";
+            lines: ["Any release, newest first", "No mod loader, nothing added"];
+            foot: "One step.";
             chosen => { root.pick-mode(1); }
             chosen-twice => { root.pick-mode(1); }
         }
         Choice {
             x: parent.tw + 16px; y: parent.ty; width: parent.tw; height: parent.th; compact: true;
-            title: "Manual";
-            text: "Choose each part yourself, one step at a time.";
-            lines: ["Any release with Vanilla, Fabric, Forge or NeoForge", "Nether client on or off", "Your first mods and resource packs"];
-            foot: "Five short steps.";
+            title: "Modded"; tag: "Recommended";
+            text: "Pick a version and a loader, then install your mods.";
+            lines: ["Fabric, Forge or NeoForge", "The Nether client mod, pinned at the top", "Performance mods: Sodium, Lithium and more"];
+            foot: "Three short steps.";
             chosen => { root.pick-mode(2); }
             chosen-twice => { root.pick-mode(2); }
         }
         Choice {
             x: 0px; y: parent.ty + parent.th + 16px; width: parent.tw; height: parent.th; compact: true;
             title: "Modpack";
-            text: "A ready-made pack from Modrinth, with all its mods and settings.";
-            lines: ["Search Modrinth's modpacks", "Nether client on or off"];
-            foot: "Two steps.";
+            text: "A ready-made pack from Modrinth, set up as is.";
+            lines: ["Search Modrinth's modpacks", "Its mods, configs and loader, unchanged"];
+            foot: "One step.";
             chosen => { root.pick-mode(3); }
             chosen-twice => { root.pick-mode(3); }
         }
@@ -283,80 +259,33 @@ export component CreateFlow inherits Rectangle {
         LinkBtn { text: "IMPORT FROM ANOTHER LAUNCHER"; clicked => { root.go-import(); } }
     }
 
-    // ---------- quick: version ----------
-    if root.mode == 1: Rectangle {
-        x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
-        if Backend.nether-fabric-versions.length == 0: Text { y: 0px; width: parent.width; wrap: word-wrap; color: Theme.dim; font-family: Theme.ui; font-size: 14px * Theme.ts;
-            text: Backend.versions-state == 2 ? "Couldn't reach the version list. Check your connection; it retries on its own." : "Loading versions…"; }
-        VersionGrid { y: 0px; height: parent.height - 36px; vers: Backend.nether-fabric-versions; current <=> root.qi; twice => { root.make(false); } }
-        Text { y: parent.height - 24px; height: 24px; width: parent.width; vertical-alignment: center; overflow: elide; color: Theme.mut; font-family: Theme.ui; font-size: 12px * Theme.ts;
-            text: "Looking for 1.8.9, Forge or plain Minecraft? Go back and pick Manual."; }
-    }
-
-    // ---------- manual 0: version ----------
-    if root.mode == 2 && root.step == 0: Rectangle {
+    // ---------- Vanilla and Modded 0: version ----------
+    if root.mode == 1 || (root.mode == 2 && root.step == 0): Rectangle {
         x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
         if Backend.mc-versions.length == 0: Text { y: 0px; width: parent.width; wrap: word-wrap; color: Theme.dim; font-family: Theme.ui; font-size: 14px * Theme.ts;
             text: Backend.versions-state == 2 ? "Couldn't reach Mojang's version list. Check your connection; it retries on its own." : "Loading versions…"; }
-        VersionGrid { y: 0px; height: parent.height; vers: Backend.mc-versions; current <=> root.vi; dots: true; twice => { root.go(1); } }
+        VersionGrid { y: 0px; height: parent.height; vers: Backend.mc-versions; current <=> root.vi; twice => { if root.mode == 1 { root.make(false); } else { root.go(1); } } }
     }
 
-    // ---------- manual 1: loader ----------
+    // ---------- Modded 1: loader ----------
     if root.mode == 2 && root.step == 1: Rectangle {
         x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
-        for l[i] in [{t: "Vanilla", d: "Minecraft exactly as Mojang ships it. No mods."},
-                     {t: "Fabric", d: "Light and fast. Sodium, Iris and most performance and client mods."},
+        for l[i] in [{t: "Fabric", d: "Light and fast. Sodium, Iris, the Nether client and most performance and client mods."},
                      {t: "Forge", d: "The classic loader for big content mods and older modpacks."},
                      {t: "NeoForge", d: "Forge's modern successor for new content mods."}]: Choice {
-            property <bool> can: NewInst.loader-ok(root.ver, i);
-            property <bool> n-ok: NewInst.nether-why(root.ver, i) == "";
-            x: mod(i, 2) * (parent.width / 2 + 8px); y: floor(i / 2) * 148px;
-            width: parent.width / 2 - 8px; height: 136px;
-            title: l.t; text: l.d; tag: i == 1 && self.can ? "Recommended" : "";
-            ok: self.can; picked: root.loader == i;
-            foot: !self.can ? "No " + root.loader-names[i] + " build for " + root.ver + " yet."
-                : (self.n-ok ? "The Nether client runs here." : "No Nether client with " + root.loader-names[i] + " on " + root.ver + ".");
-            chosen => { root.loader = i; }
-            chosen-twice => { root.loader = i; root.go(2); }
+            property <bool> can: NewInst.loader-ok(root.ver, i + 1);
+            x: 0px; y: i * 120px;
+            width: parent.width; height: 108px;
+            title: l.t; text: l.d; tag: i == 0 && self.can ? "Recommended" : "";
+            ok: self.can; picked: root.loader == i + 1;
+            foot: !self.can ? "No " + l.t + " build for " + root.ver + " yet." : (i == 0 ? "" : "The Nether client is a Fabric mod: it doesn't run here.");
+            chosen => { root.loader = i + 1; }
+            chosen-twice => { root.loader = i + 1; root.go(2); }
         }
     }
 
-    // ---------- manual 2: Nether on / off ----------
-    if root.mode == 2 && root.step == 2: Rectangle {
-        x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
-        Choice {
-            x: 0px; y: 0px; width: (parent.width - 16px) / 2; height: 208px;
-            title: "Nether on"; tag: root.why == "" ? "Recommended" : "";
-            ok: root.why == ""; picked: root.nether-on;
-            text: "Minecraft with the Nether client built in. Press Right Shift in game to set it up.";
-            lines: ["HUD, zoom, keystrokes and other client features", "Cosmetics, capes and emotes", "Friends, parties and world invites"];
-            chosen => { root.nether = true; }
-            chosen-twice => { root.nether = true; root.go(3); }
-        }
-        Choice {
-            x: (parent.width + 16px) / 2; y: 0px; width: (parent.width - 16px) / 2; height: 208px;
-            title: "Nether off";
-            picked: !root.nether-on;
-            text: "Plain Minecraft. Your mods and worlds work the same either way.";
-            lines: ["Nothing from Nether runs in game", "Turn it on later if this version supports it"];
-            chosen => { root.nether = false; }
-            chosen-twice => { root.nether = false; root.go(3); }
-        }
-        // why it can't run here, and the way to a setup where it does
-        if root.why != "": Rectangle {
-            y: 224px; width: parent.width; height: 64px; border-radius: Theme.r2;
-            background: Theme.red.with-alpha(0.07); border-width: 1px; border-color: Theme.red2.with-alpha(0.45);
-            Text { x: 18px; y: 11px; text: "Why not here"; color: Theme.redtx; font-family: Theme.ui; font-size: 12px * Theme.ts; font-weight: 600; }
-            Text { x: 18px; y: 30px; width: parent.width - 260px; height: 22px; vertical-alignment: center; overflow: elide; text: root.why; color: Theme.tx; font-family: Theme.ui; font-size: 14px * Theme.ts; }
-            if root.loader != 1 && NewInst.loader-ok(root.ver, 1) && NewInst.nether-why(root.ver, 1) == "": LinkBtn {
-                x: parent.width - self.width - 18px; y: 20px; text: "USE FABRIC INSTEAD"; clicked => { root.loader = 1; root.nether = true; } }
-            if root.loader != 0 && root.loader != 1 && NewInst.nether-why(root.ver, 0) == "" && NewInst.nether-why(root.ver, 1) != "": LinkBtn {
-                x: parent.width - self.width - 18px; y: 20px; text: "USE VANILLA INSTEAD"; clicked => { root.loader = 0; root.nether = true; } }
-        }
-    }
-
-    // ---------- manual 3: mods + performance mods ----------
-    if root.mode == 2 && root.step == 3: ms := Rectangle {
+    // ---------- Modded 2: mods (the Nether client pinned first) + performance mods ----------
+    if root.mode == 2 && root.step == 2: ms := Rectangle {
         x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
         // the performance set, on by default: the toggle turns every performance mod in the list below on or off, and
         // turning any of them off there turns the toggle off (it is on only while all of them are)
@@ -372,33 +301,20 @@ export component CreateFlow inherits Rectangle {
         Field { x: 0px; y: 80px; width: parent.width; height: 38px; text-size: 13px; search: true;
             placeholder: "Search Modrinth for " + root.lname + " " + root.ver + " mods"; text <=> root.query;
             edited => { NewInst.load-mods(root.ver, root.loader, root.query); } }
-        if NewInst.mods-loading && NewInst.mods.length == 0: Text { y: 136px; text: "Loading from Modrinth…"; color: Theme.mut; font-family: Theme.ui; font-size: 14px * Theme.ts; }
+        if NewInst.mods-loading && NewInst.mods.length <= 1: Text { y: 136px + (NewInst.mods.length > 0 ? 66px : 0px); text: "Loading from Modrinth…"; color: Theme.mut; font-family: Theme.ui; font-size: 14px * Theme.ts; }
         if !NewInst.mods-loading && NewInst.mods.length == 0: Text { y: 136px; width: parent.width; wrap: word-wrap; color: Theme.mut; font-family: Theme.ui; font-size: 14px * Theme.ts;
             text: root.query == "" ? "Couldn't load mods from Modrinth. You can add mods later from the instance page." : "No " + root.lname + " mods for " + root.ver + " match that."; }
         Flickable {
             y: 130px; height: parent.height - 130px; content-height: Math.ceil(NewInst.mods.length / 2) * 66px;
             for r[i] in NewInst.mods: PickRow {
                 x: mod(i, 2) * (parent.width / 2 + 4px); y: floor(i / 2) * 66px; width: parent.width / 2 - 4px; height: 58px;
-                r: r; toggled => { NewInst.toggle-mod(r.id); }
+                r: r; pinned: r.id == NewInst.nether-id; toggled => { NewInst.toggle-mod(r.id); }
             }
         }
     }
 
-    // ---------- manual 4: resource packs ----------
-    if root.mode == 2 && root.step == 4: Rectangle {
-        x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
-        if Wizard.rp-loading: Text { y: 0px; text: "Loading from Modrinth…"; color: Theme.mut; font-family: Theme.ui; font-size: 14px * Theme.ts; }
-        Flickable {
-            y: 0px; height: parent.height; content-height: Math.ceil(Wizard.rps.length / 2) * 66px;
-            for r[i] in Wizard.rps: PickRow {
-                x: mod(i, 2) * (parent.width / 2 + 4px); y: floor(i / 2) * 66px; width: parent.width / 2 - 4px; height: 58px;
-                r: r; toggled => { Wizard.rps[i].on = !r.on; }
-            }
-        }
-    }
-
-    // ---------- modpack 0: pick a pack ----------
-    if root.mode == 3 && root.pstep == 0: Rectangle {
+    // ---------- Modpack: pick a pack ----------
+    if root.mode == 3: Rectangle {
         x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
         Field { x: 0px; y: 0px; width: parent.width; height: 38px; text-size: 13px; search: true;
             placeholder: "Search Modrinth modpacks"; text <=> root.pquery;
@@ -411,38 +327,9 @@ export component CreateFlow inherits Rectangle {
             for r[i] in NewInst.packs: PickRow {
                 x: mod(i, 2) * (parent.width / 2 + 4px); y: floor(i / 2) * 66px; width: parent.width / 2 - 4px; height: 58px;
                 r: { id: r.id, name: r.name, sub: r.sub, meta: r.meta, icon: r.icon, has-icon: r.has-icon, on: r.id == root.pack.id };
-                toggled => { root.pack = r; root.pnether = r.path == ""; }
-                twice => { root.pack = r; root.pnether = r.path == ""; root.pstep = 1; }
+                toggled => { root.pack = r; }
+                twice => { root.pack = r; root.make(false); }
             }
-        }
-    }
-
-    // ---------- modpack 1: Nether on / off ----------
-    if root.mode == 3 && root.pstep == 1: Rectangle {
-        x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
-        Choice {
-            x: 0px; y: 0px; width: (parent.width - 16px) / 2; height: 208px;
-            title: "Nether on"; tag: root.pack.path == "" ? "Recommended" : "";
-            ok: root.pack.path == ""; picked: root.pnether-on;
-            text: "The pack with the Nether client built in. Press Right Shift in game to set it up.";
-            lines: ["HUD, zoom, keystrokes and other client features", "Cosmetics, capes and emotes", "Friends, parties and world invites"];
-            chosen => { root.pnether = true; }
-            chosen-twice => { root.pnether = true; root.make(false); }
-        }
-        Choice {
-            x: (parent.width + 16px) / 2; y: 0px; width: (parent.width - 16px) / 2; height: 208px;
-            title: "Nether off";
-            picked: !root.pnether-on;
-            text: "The pack exactly as its makers ship it.";
-            lines: ["Nothing from Nether runs in game", "Turn it on later if the pack supports it"];
-            chosen => { root.pnether = false; }
-            chosen-twice => { root.pnether = false; root.make(false); }
-        }
-        if root.pack.path != "": Rectangle {
-            y: 224px; width: parent.width; height: 64px; border-radius: Theme.r2;
-            background: Theme.red.with-alpha(0.07); border-width: 1px; border-color: Theme.red2.with-alpha(0.45);
-            Text { x: 18px; y: 11px; text: "Why not here"; color: Theme.redtx; font-family: Theme.ui; font-size: 12px * Theme.ts; font-weight: 600; }
-            Text { x: 18px; y: 30px; width: parent.width - 36px; height: 22px; vertical-alignment: center; overflow: elide; text: root.pack.path; color: Theme.tx; font-family: Theme.ui; font-size: 14px * Theme.ts; }
         }
     }
 
@@ -450,7 +337,7 @@ export component CreateFlow inherits Rectangle {
     if root.mode == 4: Rectangle {
         x: 32px; y: root.body-y; width: parent.width - 64px; height: root.body-h;
         for t[k] in [{h: "One version", d: "Horizon plays 26.3 only. Its worlds are vanilla's format, so they open in Minecraft 26.3 too."},
-                     {h: "Its own engine", d: "Not the Java game: the Nether HUD, cosmetics and Java mods don't run in it. Some of vanilla is still missing."},
+                     {h: "Its own engine", d: "Not the Java game: the Nether client and Java mods don't run in it. Some of vanilla is still missing."},
                      {h: "From your copy", d: "Built from your own Minecraft files the first time you play. Needs an account that owns Java Edition."}]: Rectangle {
             x: k * ((parent.width - 32px) / 3 + 16px); y: 0px; width: (parent.width - 32px) / 3; height: 150px;
             border-radius: Theme.r2; background: Theme.s2; border-width: 1px; border-color: Theme.ln;
@@ -462,35 +349,26 @@ export component CreateFlow inherits Rectangle {
         LinkBtn { x: 0px; y: 212px; text: "VIEW ON GITHUB"; clicked => { Backend.hz-site(); } }
     }
 
-    // ---------- footer: what you'll get, back, next / create ----------
+    // ---------- footer: what you'll get (or the name), back, next / create ----------
     Rectangle { x: 0px; y: parent.height - 80px; width: parent.width; height: 1px; background: Theme.ln; }
     Rectangle { x: 1px; y: parent.height - 79px; width: parent.width - 2px; height: 78px; border-radius: Theme.r2; background: Theme.bg.with-alpha(0.25); }
-    if root.mode == 1: Text { x: 32px; y: parent.height - 60px; width: parent.width - 520px; height: 40px; vertical-alignment: center; overflow: elide;
-        color: Theme.dim; font-family: Theme.ui; font-size: 13px * Theme.ts;
-        text: root.qver == "" ? "" : root.qver + "  ·  Fabric  ·  Nether on  ·  performance mods"; }
-    if root.mode == 3 || root.mode == 4: Text { x: 32px; y: parent.height - 60px; width: parent.width - 520px; height: 40px; vertical-alignment: center; overflow: elide;
+    if root.mode == 3 || root.mode == 4 || (root.mode == 2 && root.step < 2): Text { x: 32px; y: parent.height - 60px; width: parent.width - 520px; height: 40px; vertical-alignment: center; overflow: elide;
         color: Theme.dim; font-family: Theme.ui; font-size: 13px * Theme.ts;
         text: root.mode == 4 ? "Horizon  ·  26.3  ·  no mods, no settings"
-            : (root.pack.id == "" ? "" : root.pack.name + (root.pack.mc != "" ? "  ·  " + root.pack.mc : "") + (root.pack.ver != "" ? "  ·  " + root.pack.ver : "") + (root.pstep >= 1 ? (root.pnether-on ? "  ·  Nether on" : "  ·  Nether off") : "")); }
-    if root.mode == 2 && root.step < 4: Text { x: 32px; y: parent.height - 60px; width: parent.width - 520px; height: 40px; vertical-alignment: center; overflow: elide;
-        color: Theme.dim; font-family: Theme.ui; font-size: 13px * Theme.ts;
-        text: root.ver + (root.step >= 1 ? "  ·  " + root.lname : "") + (root.step >= 2 ? (root.nether-on ? "  ·  Nether on" : "  ·  Nether off") : "")
-            + (root.step >= 3 && root.loader != 0 ? (NewInst.perf-all ? "  ·  performance mods" : (NewInst.perf-n > 0 ? "  ·  \{NewInst.perf-n} performance mods" : "")) + (root.picked-n > 0 ? "  ·  \{root.picked-n} picked" : "") : ""); }
-    // last step: the name, filled in for you
-    if root.mode == 2 && root.step == 4: Rectangle {
-        x: 32px; y: parent.height - 62px; width: 380px; height: 44px;
+            : (root.mode == 3 ? (root.pack.id == "" ? "" : root.pack.name + (root.pack.mc != "" ? "  ·  " + root.pack.mc : "") + (root.pack.ver != "" ? "  ·  " + root.pack.ver : ""))
+            : root.ver + (root.step >= 1 ? "  ·  " + root.lname : "")); }
+    // the last screen of Vanilla and Modded: the name, filled in for you
+    if root.mode == 1 || (root.mode == 2 && root.step == 2): Rectangle {
+        x: 32px; y: parent.height - 62px; width: Math.min(380px, parent.width - 560px); height: 44px;
         Text { x: 0px; width: 52px; height: parent.height; vertical-alignment: center; text: "Name"; color: Theme.dim; font-family: Theme.ui; font-size: 13px * Theme.ts; font-weight: 600; }
-        Field { x: 56px; y: 3px; width: parent.width - 56px; height: 38px; text-size: 14px; placeholder: "My instance"; text <=> root.name; accepted => { root.make(false); } }
+        Field { x: 56px; y: 3px; width: parent.width - 56px; height: 38px; text-size: 14px; placeholder: NewInst.free-name(root.lname + " " + root.ver); text <=> root.name; accepted => { root.make(false); } }
     }
-    // a step with NEXT (manual before the last step, modpack's first) or the two CREATE buttons
-    property <bool> has-next: (root.mode == 2 && root.step < 4) || (root.mode == 3 && root.pstep == 0);
-    property <bool> can-make: root.mode == 1 ? root.qver != "" : (root.mode == 3 ? root.pack.id != "" : (root.mode == 4 ? !Backend.hz-added : root.ver != ""));
+
+    // a step with NEXT (Modded before the mods) or the two CREATE buttons
+    property <bool> has-next: root.mode == 2 && root.step < 2;
+    property <bool> can-make: root.mode == 3 ? root.pack.id != "" : (root.mode == 4 ? !Backend.hz-added : root.ver != "");
     if root.mode != 0: Btn { x: parent.width - 32px - 200px - 12px - (root.has-next ? 0px : 212px) - self.width; y: parent.height - 60px; height: 40px; text: "BACK"; clicked => { root.back(); } }
-    if root.mode == 3 && root.pstep == 0: Btn {
-        x: parent.width - 32px - 200px; y: parent.height - 60px; width: 200px; height: 40px; text: "NEXT"; solid: true;
-        enabled: root.pack.id != "";
-        clicked => { root.pstep = 1; } }
-    if root.mode == 2 && root.step < 4: Btn {
+    if root.has-next: Btn {
         x: parent.width - 32px - 200px; y: parent.height - 60px; width: 200px; height: 40px; text: "NEXT"; solid: true;
         enabled: root.ver != "" && (root.step != 1 || NewInst.loader-ok(root.ver, root.loader));
         clicked => { root.go(root.step + 1); } }

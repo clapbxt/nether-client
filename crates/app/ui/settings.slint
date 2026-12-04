@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Backend, Art, Acct, JavaRt, Link, Sound, ThemeSpec } from "structs.slint";
+import { Backend, Art, Acct, JavaRt, Sound, ThemeSpec } from "structs.slint";
 import { Eyebrow, Heading, Btn, Toggle, Dropdown, IconBtn, Ico, Icon, SectionHead, SetRow, Slash, Seg, Chip, Field, LinkBtn } from "components.slint";
 
 // A row with a switch on the right. A disabled row must not flip (the change would never be saved).
@@ -118,39 +118,21 @@ export component SettingsScreen inherits Rectangle {
     property <length> y2: 540px;
     property <length> y3: root.y2 + 40px + root.nacc * 64px + 68px;
     property <length> y4: root.y3 + 40px + Backend.javas.length * 64px + 40px;
-    property <length> y5: root.y4 + 40px + 7 * 64px + 40px;
+    // launcher rows: updates, beta, 7 window / behaviour rows, capes, Discord (when the Discord app is there)
+    property <int> nlp: Backend.discord-ready ? 11 : 10;
+    property <length> y5: root.y4 + 40px + root.nlp * 64px + 40px;
     property <length> py: root.y5 + 216px + 60px + root.trows * 90px + 8px;
     property <length> y6: root.py + 206px + ic.height + wp.height;
     property <length> sy: root.y6 + 24px + Backend.folders.length * 64px;
-    // L2: privacy (what the launcher and client connect to)
-    property <length> y7: root.sy + 5 * 64px + 40px;
-    property <length> dy: Backend.discord-ready ? 64px : 0px;
     property <length> pos: -fl.content-y;
     property <length> end: fl.content-height - fl.height - 2px;
-    property <[length]> tops: [0px, root.y2, root.y3, root.y4, root.y5, root.y6, root.y7];
-    property <int> at: root.pos >= Math.min(root.y7 - 120px, root.end) ? 6 : (root.pos >= root.y6 - 120px ? 5 : (root.pos >= root.y5 - 120px ? 4 : (root.pos >= root.y4 - 120px ? 3 : (root.pos >= root.y3 - 120px ? 2 : (root.pos >= root.y2 - 120px ? 1 : 0)))));
+    property <[length]> tops: [0px, root.y2, root.y3, root.y4, root.y5, root.y6];
+    property <int> at: root.pos >= Math.min(root.y6 - 120px, root.end) ? 5 : (root.pos >= root.y5 - 120px ? 4 : (root.pos >= root.y4 - 120px ? 3 : (root.pos >= root.y3 - 120px ? 2 : (root.pos >= root.y2 - 120px ? 1 : 0))));
     // theme tiles: 128 px apart, as many per row as fit
     property <int> tcols: Math.max(1, Math.floor((root.cw + 8px) / 128px));
     property <int> trows: Math.max(1, Math.ceil(Backend.themes.length / root.tcols));
     property <[string]> accent-names: ["Fire", "Racing red", "Acid", "Cobalt", "Violet"];
     property <[color]> accents: [#F76A05, #E5372D, #22A845, #1F6FEB, #8B3DFF];
-    // L2: what connects where (Rule 6); k = what for, url = hosts and when
-    property <[Link]> hosts: [
-        {k: "Sign-in", url: "login.microsoftonline.com, xboxlive.com, api.minecraftservices.com · your token goes only to Microsoft and Mojang"},
-        {k: "Game files", url: "piston-meta.mojang.com, launchermeta.mojang.com, libraries.minecraft.net, resources.download.minecraft.net"},
-        {k: "Mod loaders", url: "meta.fabricmc.net, meta.quiltmc.org, meta.legacyfabric.net, maven.minecraftforge.net, maven.neoforged.net"},
-        {k: "Mods and modpacks", url: "api.modrinth.com, cdn.modrinth.com · searches and downloads you start"},
-        {k: "Skins and capes", url: "sessionserver.mojang.com, api.mojang.com, textures.minecraft.net"},
-        {k: "Nether content and capes", url: "the Nether service (signed packs and cape list; your cape, and lookups in game)"},
-        {k: "Launcher updates", url: "api.github.com, github.com · checking for and downloading signed updates"},
-        {k: "Invite to world", url: "iroh.link (peer-to-peer link + relay fallback), api.ipify.org, api.mcstatus.io, api.mojang.com · only while you share or join a world"},
-        {k: "Friends, world invites", url: "the Nether friends service (Cloudflare) · while signed in: your friends, requests, blocks and status"},
-        {k: "Parties, chat and voice", url: "your party members directly (peer-to-peer), iroh.link relays as fallback · only in a party; never stored or recorded"},
-        {k: "Sharing logs", url: "api.mclo.gs · only when you confirm Share or press Upload (a public link)"},
-        {k: "In game", url: "sessionserver.mojang.com for your head, and your saved servers for their status (title screen) · media helper: local only"},
-        {k: "Lyrics (off by default)", url: "lrclib.net (title, artist, album, length); api.lyrics.ovh if not found (title, artist); music.163.com for word timing (title, artist)"},
-    ];
-
     Heading { x: 56px; y: 28px; text: "SETTINGS"; font-size: 32px; }
 
     // section index
@@ -160,14 +142,14 @@ export component SettingsScreen inherits Rectangle {
     init => { root.jump(); }
     changed goto => { root.jump(); }
 
-    for s[i] in ["Game", "Accounts", "Java", "Launcher", "Personalization", "Storage & about", "Privacy"]: Jump {
+    for s[i] in ["Game", "Accounts", "Java", "Launcher", "Personalization", "Storage & about"]: Jump {
         x: 48px; y: 100px + i * 40px; width: 220px; idx: "0\{i + 1}"; label: s; active: root.at == i;
         clicked => { fl.content-y = -Math.max(0px, Math.min(root.tops[i], fl.content-height - fl.height)); }
     }
 
     fl := Flickable {
         x: 306px; y: 112px; width: root.cw + 20px; height: parent.height - 112px;
-        content-height: root.y7 + 24px + 64px + root.dy + root.hosts.length * 64px + 60px;
+        content-height: root.sy + 4 * 64px + 60px;
 
         // ---------- 01 shared game settings ----------
         SectionHead { x: 0px; y: 12px; width: root.cw; idx: "01"; title: "SHARED GAME SETTINGS"; }
@@ -203,18 +185,29 @@ export component SettingsScreen inherits Rectangle {
             }
         }
 
-        // ---------- 04 launcher ----------
-        SectionHead { x: 0px; y: root.y4; width: root.cw; idx: "04"; title: "LAUNCHER"; }
-        SyncRow { x: 0px; y: root.y4 + 24px; width: root.cw; title: "Hardware acceleration"; sub: "Draw the launcher on the GPU. Turn off if it flickers or crashes (applies after a restart)."; on <=> Backend.lp-gpu; toggled => { Backend.save-launcher(); } }
-        SyncRow { x: 0px; y: root.y4 + 88px; width: root.cw; title: "Start with Windows"; sub: "Waits in the tray when you sign in to Windows, ready to play from its menu."; on <=> Backend.lp-autostart; toggled => { Backend.save-launcher(); } }
-        ChoiceRow { x: 0px; y: root.y4 + 152px; width: root.cw; title: "When a game starts"; sub: "The launcher comes back when the game closes."; items: ["Keep launcher open", "Minimize launcher", "Hide to tray"]; current <=> Backend.lp-on-launch; changed => { Backend.save-launcher(); } }
-        ChoiceRow { x: 0px; y: root.y4 + 216px; width: root.cw; title: "Close button"; sub: "Quit, or keep running in the system tray."; items: ["Quit the launcher", "Hide to tray"]; current <=> Backend.lp-on-close; changed => { Backend.save-launcher(); } }
-        SyncRow { x: 0px; y: root.y4 + 280px; width: root.cw; title: "Reduce motion"; sub: "Turn off page transitions and pulsing indicators; saves power on laptops."; on <=> Backend.calm; toggled => { Backend.save-launcher(); } }
-        SetRow { x: 0px; y: root.y4 + 344px; width: root.cw; reserve: 340px; title: "Interface sounds"; sub: "Soft clicks in the launcher and the in-game menus, a chime on PLAY.";
+        // ---------- 04 launcher: updates first, then how it behaves ----------
+        SectionHead { x: 0px; y: root.y4; width: root.cw; idx: "04"; title: "LAUNCHER"; note: "Nether Client " + Backend.app-version; }
+        SetRow { x: 0px; y: root.y4 + 24px; width: root.cw; reserve: 260px; title: "Updates";
+            sub: Backend.update-state == 0 ? "Checking for a newer version…" : (Backend.update-state == 2 ? "Nether Client " + Backend.update-ver + " is out. Get it from the release page." : (Backend.update-state == 3 ? "Couldn't reach GitHub to check. Try again later." : (Backend.update-state == 4 ? "Nether Client " + Backend.update-ver + " is downloaded. Restart to install it." : (Backend.update-state == 5 ? "Downloading Nether Client " + Backend.update-ver + "…" : "You're on the newest version."))));
+            if Backend.update-state == 2: Btn { x: parent.width - self.width; y: 14px; text: "GET " + Backend.update-ver; solid: true; icon: Ico.download; clicked => { Backend.open-url(Backend.update-url); } }
+            if Backend.update-state == 4: Btn { x: parent.width - self.width; y: 14px; text: "RESTART NOW"; solid: true; icon: Ico.download; clicked => { Backend.update-restart(); } }
+            if Backend.update-state != 2 && Backend.update-state != 4: Btn { x: parent.width - self.width; y: 14px; text: "CHECK NOW"; enabled: Backend.update-state != 0 && Backend.update-state != 5; clicked => { Backend.check-updates(); } } }
+        SyncRow { x: 0px; y: root.y4 + 88px; width: root.cw; title: "Beta updates";
+            sub: "Get new versions early, before they're fully tested. Off: full releases only (a beta you have stays until the next release)."; on <=> Backend.lp-beta; toggled => { Backend.save-launcher(); } }
+        SyncRow { x: 0px; y: root.y4 + 152px; width: root.cw; title: "Hardware acceleration"; sub: "Draw the launcher on the GPU. Turn off if it flickers or crashes (applies after a restart)."; on <=> Backend.lp-gpu; toggled => { Backend.save-launcher(); } }
+        SyncRow { x: 0px; y: root.y4 + 216px; width: root.cw; title: "Start with Windows"; sub: "Waits in the tray when you sign in to Windows, ready to play from its menu."; on <=> Backend.lp-autostart; toggled => { Backend.save-launcher(); } }
+        ChoiceRow { x: 0px; y: root.y4 + 280px; width: root.cw; title: "When a game starts"; sub: "The launcher comes back when the game closes."; items: ["Keep launcher open", "Minimize launcher", "Hide to tray"]; current <=> Backend.lp-on-launch; changed => { Backend.save-launcher(); } }
+        ChoiceRow { x: 0px; y: root.y4 + 344px; width: root.cw; title: "Close button"; sub: "Quit, or keep running in the system tray."; items: ["Quit the launcher", "Hide to tray"]; current <=> Backend.lp-on-close; changed => { Backend.save-launcher(); } }
+        SyncRow { x: 0px; y: root.y4 + 408px; width: root.cw; title: "Reduce motion"; sub: "Turn off page transitions and pulsing indicators; saves power on laptops."; on <=> Backend.calm; toggled => { Backend.save-launcher(); } }
+        SetRow { x: 0px; y: root.y4 + 472px; width: root.cw; reserve: 340px; title: "Interface sounds"; sub: "Soft clicks in the launcher and the in-game menus, a chime on PLAY.";
             Seg { x: parent.width - self.width; y: 15px; items: ["Off", "Quiet", "Normal"]; current: Backend.lp-sounds;
                 changed(i) => { Backend.lp-sounds = i; Backend.save-launcher(); Sound.play(0); } }
         }
-        SetRow { x: 0px; y: root.y4 + 408px; width: root.cw; reserve: 0px; title: "Keyboard shortcuts"; sub: "Ctrl+K search everything  ·  Ctrl+1-4 pages  ·  Ctrl+, settings  ·  Ctrl+N new instance  ·  Esc closes"; }
+        SetRow { x: 0px; y: root.y4 + 536px; width: root.cw; reserve: 0px; title: "Keyboard shortcuts"; sub: "Ctrl+K search everything  ·  Ctrl+1-4 pages  ·  Ctrl+, settings  ·  Ctrl+N new instance  ·  Esc closes"; }
+        SyncRow { x: 0px; y: root.y4 + 600px; width: root.cw; title: "Capes and cosmetics in game";
+            sub: "With the Nether client mod: shows other Nether players' capes and cosmetics. Lookups use a short hash, never names or UUIDs."; on <=> Backend.lp-capes; toggled => { Backend.save-launcher(); } }
+        if Backend.discord-ready: SyncRow { x: 0px; y: root.y4 + 664px; width: root.cw; title: "Discord status";
+            sub: "Shows your name, Minecraft version, Singleplayer or Multiplayer, and play time on Discord. Never your server address or world."; on <=> Backend.lp-discord; toggled => { Backend.save-launcher(); } }
 
         // ---------- 05 personalization ----------
         SectionHead { x: 0px; y: root.y5; width: root.cw; idx: "05"; title: "PERSONALIZATION"; }
@@ -262,29 +255,17 @@ export component SettingsScreen inherits Rectangle {
             Btn { x: parent.width - self.width; y: 14px; text: "OPEN"; icon: Ico.folder; clicked => { Backend.open-path(f.url); } } }
         SetRow { x: 0px; y: root.sy; width: root.cw; reserve: 140px; title: "Download cache"; sub: Backend.cache-size + " of saved icons and lookups. Safe to clear; it refills as you browse.";
             Btn { x: parent.width - self.width; y: 14px; text: "CLEAR"; clicked => { Backend.clear-cache(); } } }
-        SetRow { x: 0px; y: root.sy + 64px; width: root.cw; reserve: 260px; title: "Updates";
-            sub: Backend.update-state == 0 ? "Checking for a newer version…" : (Backend.update-state == 2 ? "Nether Client " + Backend.update-ver + " is out. Get it from the release page." : (Backend.update-state == 3 ? "Couldn't reach GitHub to check. Try again later." : (Backend.update-state == 4 ? "Nether Client " + Backend.update-ver + " is downloaded. Restart to install it." : (Backend.update-state == 5 ? "Downloading Nether Client " + Backend.update-ver + "…" : "You're on the newest version."))));
-            if Backend.update-state == 2: Btn { x: parent.width - self.width; y: 14px; text: "GET " + Backend.update-ver; solid: true; icon: Ico.download; clicked => { Backend.open-url(Backend.update-url); } }
-            if Backend.update-state == 4: Btn { x: parent.width - self.width; y: 14px; text: "RESTART NOW"; solid: true; icon: Ico.download; clicked => { Backend.update-restart(); } }
-            if Backend.update-state != 2 && Backend.update-state != 4: Btn { x: parent.width - self.width; y: 14px; text: "CHECK NOW"; enabled: Backend.update-state != 0 && Backend.update-state != 5; clicked => { Backend.check-updates(); } } }
-        SyncRow { x: 0px; y: root.sy + 128px; width: root.cw; title: "Beta updates";
-            sub: "Get new versions early, before they're fully tested. Off: full releases only (a beta you have stays until the next release)."; on <=> Backend.lp-beta; toggled => { Backend.save-launcher(); } }
-        SetRow { x: 0px; y: root.sy + 192px; width: root.cw; reserve: 420px; title: "Support"; sub: "The launcher's own log, and a summary of this PC for a bug report.";
+        SetRow { x: 0px; y: root.sy + 64px; width: root.cw; reserve: 420px; title: "Support"; sub: "The launcher's own log, and a summary of this PC for a bug report.";
             Btn { x: csi.x - 10px - self.width; y: 14px; text: "LOGS"; icon: Ico.folder; clicked => { Backend.open-logs(); } }
             csi := Btn { x: parent.width - self.width; y: 14px; text: "COPY SYSTEM INFO"; icon: Ico.copy; clicked => { Backend.copy-sysinfo(); } } }
-        SetRow { x: 0px; y: root.sy + 256px; width: root.cw; reserve: 0px; title: "Nether Client " + Backend.app-version; sub: "Beta. No telemetry, no ads. Sign-in tokens stay in Windows Credential Manager."; }
-
-        // ---------- 07 privacy (L2): every service the launcher and client talk to, and when ----------
-        SectionHead { x: 0px; y: root.y7; width: root.cw; idx: "07"; title: "PRIVACY"; note: "no telemetry, no analytics"; }
-        SyncRow { x: 0px; y: root.y7 + 24px; width: root.cw; title: "Capes and cosmetics in game";
-            sub: "Shows other Nether players' capes and cosmetics. Lookups use a short hash, never names or UUIDs. Off deletes your entry at the service."; on <=> Backend.lp-capes; toggled => { Backend.save-launcher(); } }
-        if Backend.discord-ready: SyncRow { x: 0px; y: root.y7 + 88px; width: root.cw; title: "Discord status";
-            sub: "Shows your name, Minecraft version, Singleplayer or Multiplayer, and play time on Discord. Only the Discord app on this PC is told; never your server address or world."; on <=> Backend.lp-discord; toggled => { Backend.save-launcher(); } }
-        for h[i] in root.hosts: SetRow { x: 0px; y: root.y7 + 88px + root.dy + i * 64px; width: root.cw; reserve: 0px; title: h.k; sub: h.url; }
+        SetRow { x: 0px; y: root.sy + 128px; width: root.cw; reserve: 140px; title: "Terms of Service and Privacy Policy";
+            sub: "What you agreed to, what Nether stores and every service it talks to. On nether.clapbxt.com.";
+            Btn { x: parent.width - self.width; y: 14px; text: "OPEN"; icon: Ico.ext; clicked => { Backend.open-url(Backend.terms-url); } } }
+        SetRow { x: 0px; y: root.sy + 192px; width: root.cw; reserve: 0px; title: "Nether Client " + Backend.app-version; sub: "Beta. No telemetry, no ads. Sign-in tokens stay in Windows Credential Manager."; }
     }
 
     // side notes for the section in view (the column used to sit empty past the Game section)
-    property <[string]> note-heads: ["HOW SHARING WORKS", "ABOUT ACCOUNTS", "ABOUT JAVA", "GOOD TO KNOW", "MAKE IT YOURS", "STORAGE & UPDATES", "WHAT WE COLLECT"];
+    property <[string]> note-heads: ["HOW SHARING WORKS", "ABOUT ACCOUNTS", "ABOUT JAVA", "GOOD TO KNOW", "MAKE IT YOURS", "STORAGE & ABOUT"];
     property <[{s: int, n: int, h: string, b: string}]> notes: [
         {s: 0, n: 0, h: "Every loader", b: "Settings are merged into each instance's own options.txt before launch, so Vanilla, Fabric, Quilt, Forge and NeoForge all read them the normal way."},
         {s: 0, n: 1, h: "Different mods per instance", b: "Mod keybinds are kept even in instances without that mod, and come back in any instance that has it."},
@@ -296,15 +277,13 @@ export component SettingsScreen inherits Rectangle {
         {s: 2, n: 0, h: "Nothing to install", b: "Nether downloads the right Java for each Minecraft version the first time you play it."},
         {s: 2, n: 1, h: "Bring your own", b: "Choose a folder to use your own Java for that version. Reset goes back to ours."},
         {s: 2, n: 2, h: "Per instance", b: "An instance can pin a Java on its Overview page, next to memory and JVM flags."},
-        {s: 3, n: 0, h: "Find anything", b: "Ctrl+K searches instances, worlds, mods, settings and actions from any page."},
-        {s: 3, n: 1, h: "Out of the way", b: "Hide to tray keeps Nether ready without a window. The tray icon brings it back."},
+        {s: 3, n: 0, h: "Signed updates", b: "Every update is checked against our signing key before it installs."},
+        {s: 3, n: 1, h: "Find anything", b: "Ctrl+K searches instances, worlds, mods, settings and actions from any page."},
+        {s: 3, n: 2, h: "Out of the way", b: "Hide to tray keeps Nether ready without a window. The tray icon brings it back."},
         {s: 4, n: 0, h: "In game too", b: "Theme and accent follow you into the Right Shift menu and HUD editor."},
         {s: 4, n: 1, h: "Your pictures", b: "Uploaded icons and wallpapers show up when you make or edit an instance. Home uses the wallpaper full screen."},
         {s: 5, n: 0, h: "Safe to clear", b: "The download cache only holds icons and lookups. It refills as you browse."},
-        {s: 5, n: 1, h: "Signed updates", b: "Every update is checked against our signing key before it installs."},
-        {s: 6, n: 0, h: "No telemetry", b: "No analytics, no ads, no tracking. The list on the left is every service Nether talks to."},
-        {s: 6, n: 1, h: "Only when you use it", b: "World sharing, log sharing and lyrics connect only while you use them."},
-        {s: 6, n: 2, h: "Parties stay between you", b: "Party chat and voice go straight to your party and are never saved. Hide my IP sends them through a relay."},
+        {s: 5, n: 1, h: "No telemetry", b: "No analytics, no ads, no tracking. The Privacy Policy lists every service Nether talks to and what it keeps."},
     ];
     Rectangle {
         x: 1124px; y: 0px; width: 316px; height: parent.height; background: Theme.s1;
