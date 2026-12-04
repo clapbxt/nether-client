@@ -188,7 +188,7 @@ export global Backend {
     callback load-packs();
     callback open-pack(int);
 
-    // instances page: filter pill (0 all, 1 Nether on, 2 modded, 3 vanilla) -> indices shown, sections and each pill's count
+    // instances page: filter pill (0 all, 1 vanilla, 2 modded, 3 Horizon) -> indices shown, sections and each pill's count
     in-out property <int> inst-filter: 0;
     in-out property <[InstSec]> inst-secs;
     in-out property <[int]> inst-counts: [0, 0, 0, 0];
@@ -230,10 +230,8 @@ export global Backend {
     callback load-covers();
     callback set-inst-art(int, string, string);
     callback set-inst-shared(int, bool);
-    // a profile's page: switch the Nether client and OptiFine (where they run); ready-made card profiles stay Nether
-    callback set-inst-nether(int, bool);
+    // a profile's page: switch OptiFine (Vanilla 1.8.9 / 1.12.2)
     callback set-inst-optifine(int, bool);
-    pure callback nether-ok(string, string) -> bool;
     pure callback optifine-ok(string, string) -> bool;
     pure callback is-card(string) -> bool;
     // profile page > FPS boosters (perf.rs): the loader's curated performance mods for the profile on screen
@@ -578,8 +576,10 @@ export global Wizard {
 
 // New-instance walkthrough (crates/app/src/newflow.rs, ui/newflow.slint). Loaders here: 0 Vanilla, 1 Fabric, 2 Forge,
 // 3 NeoForge (Fabric on a version only Legacy Fabric builds for runs on Legacy Fabric). mods = the Modrinth list
-// on screen for the mods step, picked = the mods chosen so far (kept across searches).
+// on screen for the mods step, picked = the mods chosen so far (kept across searches). The Nether client mod's row
+// (id = nether-id, its Modrinth project) is pinned first and picked by default wherever it has a build.
 export global NewInst {
+    in property <string> nether-id: "Hag4YQYI";
     in-out property <[Row]> mods;
     in-out property <[Row]> picked;
     in-out property <bool> mods-loading;
@@ -591,8 +591,6 @@ export global NewInst {
     in property <int> snap-vi: 0;
     // a Forge / NeoForge / Fabric build exists for this version (lists not loaded yet = true)
     pure callback loader-ok(string, int) -> bool;
-    // why the Nether client can't run on this version + loader ("" = it can)
-    pure callback nether-why(string, int) -> string;
     // a name no instance uses yet, from this base ("Fabric 1.21.11", then "Fabric 1.21.11 (2)")
     pure callback free-name(string) -> string;
     // what the performance mods are for this loader, in a few words
@@ -610,17 +608,16 @@ export global NewInst {
     callback load-mods(string, int, string);
     callback toggle-mod(string);
     // MODPACK: Modrinth modpacks for a search ("" = most downloaded). Each row: mc = its newest Minecraft version,
-    // ver = its loader, sub = both and the description, meta = downloads, path = why the Nether client can't run in
-    // it ("" = it can)
+    // ver = its loader, sub = both and the description, meta = downloads
     in-out property <[Row]> packs;
     in-out property <bool> packs-loading;
     callback load-packs(string);
-    // project id, title, Nether on, play when ready: installs the pack as a new instance in the background
-    callback create-pack(string, string, bool, bool) -> bool;
+    // project id, title, play when ready: installs the pack as it ships as a new instance in the background
+    callback create-pack(string, string, bool) -> bool;
     callback reset();
-    // name, version, loader, Nether on, performance mods (0 none, 1 all of them, 2 the ticked boxes), play when
-    // ready -> made
-    callback create(string, string, int, bool, int, bool) -> bool;
+    // name, version, loader, performance mods (0 none, 1 all of them, 2 the ticked boxes), play when ready -> made.
+    // The picked mods (the Nether client's row too) download after it.
+    callback create(string, string, int, int, bool) -> bool;
 }
 
 // First-run setup walkthrough (crates/app/src/setup.rs, 2026-11-20). step: 0 welcome, 1 account, 2 Java & memory,

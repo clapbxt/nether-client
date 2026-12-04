@@ -1,26 +1,27 @@
-//! New-instance walkthrough (ui/newflow.slint, 2026-11-26). QUICK makes "Nether <version>": Fabric, the Nether client
-//! and the Nether Essentials performance pack. MANUAL picks version, loader (Vanilla, Fabric, Forge, NeoForge), Nether
-//! on / off (with the reason when it can't run), first mods from Modrinth plus the performance mods, and resource
-//! packs. The instance is made by `create-instance`; downloads run after it in the background, then PLAY if asked.
+//! New-instance walkthrough (ui/newflow.slint, 2026-12-04). VANILLA picks a version. MODDED picks version, loader
+//! (Fabric, Forge, NeoForge) and mods from Modrinth: the Nether client mod pinned first (picked by default wherever it
+//! has a build) plus the performance mods. MODPACK installs a Modrinth pack as it ships. The instance is made by
+//! `create-instance`; downloads run after it in the background, then PLAY if asked. The launcher injects nothing into
+//! the game: the Nether client is only ever this mod.
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use nether_core::download::client;
 use nether_core::launch::Loader;
-use nether_core::{instances, modpack, modrinth, netherpack, perf};
+use nether_core::{clientmod, instances, modpack, modrinth, netherpack, perf};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::mods::{cached_icon, count, icon_image, icon_px, update_rows};
-use crate::{show_toast, ui_do, AppWindow, Backend, NewInst, Row, Shared, Wizard};
+use crate::{show_toast, ui_do, AppWindow, Backend, NewInst, Row, Shared};
 
 thread_local! {
     /// the search the mods list on screen belongs to (a late answer for an older one is dropped)
     static SEARCH: RefCell<String> = const { RefCell::new(String::new()) };
     /// the same for the modpack list
     static PACK_SEARCH: RefCell<String> = const { RefCell::new(String::new()) };
+    /// the version + loader the Nether client's row was picked for by default (a later untick sticks until either changes)
+    static NETHER_KEY: RefCell<String> = const { RefCell::new(String::new()) };
 }
-
-const NAMES: [&str; 4] = ["Vanilla", "Fabric", "Forge", "NeoForge"];
 
 fn list(m: ModelRc<slint::SharedString>) -> Vec<String> { m.iter().map(|s| s.to_string()).collect() }
 
@@ -56,29 +57,6 @@ fn loader_ok(b: &Backend, ver: &str, loader: i32) -> bool {
     }
 }
 
-/// "A", "A or B", "A, B or C".
-fn or_list(v: &[&str]) -> String {
-    match v {
-        [] => String::new(),
-        [a] => a.to_string(),
-        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
-    }
-}
-
-/// Why the Nether client can't run on this version + loader, in words the player can act on ("" = it can).
-fn nether_why(b: &Backend, ver: &str, loader: i32) -> String {
-    if ver.is_empty() || instances::nether_ok(ver, loader_of(b, ver, loader).label()) { return String::new(); }
-    let ok: Vec<&str> = (0..4).filter(|i| loader_ok(b, ver, *i) && instances::nether_ok(ver, loader_of(b, ver, *i).label())).map(|i| NAMES[i as usize]).collect();
-    let name = NAMES[loader.clamp(0, 3) as usize];
-    if ok.is_empty() {
-        format!("The Nether client doesn't support Minecraft {ver}. It runs on 1.8.9, 1.12.2 and 1.14 or newer.")
-    } else if loader == 3 {
-        format!("The Nether client doesn't run on {name} yet. On {ver} it runs with {}.", or_list(&ok))
-    } else {
-        format!("On {ver}, the Nether client runs with {} only, not {name}.", or_list(&ok))
-    }
-}
-
 fn perf_text(sh: &Shared, loader: i32) -> String {
     match loader {
         0 => "Vanilla doesn't load mods.".into(),
@@ -92,8 +70,6 @@ pub fn init(ui: &AppWindow, sh: &Arc<Shared>) {
     let n = ui.global::<NewInst>();
     let weak = ui.as_weak();
     n.on_loader_ok(move |ver, l| weak.upgrade().is_none_or(|ui| loader_ok(&ui.global::<Backend>(), &ver, l)));
-    let weak = ui.as_weak();
-    n.on_nether_why(move |ver, l| weak.upgrade().map(|ui| nether_why(&ui.global::<Backend>(), &ver, l)).unwrap_or_default().into());
     let (weak, s) = (ui.as_weak(), sh.clone());
     n.on_free_name(move |base| {
         let Some(ui) = weak.upgrade() else { return base };
@@ -120,13 +96,14 @@ pub fn init(ui: &AppWindow, sh: &Arc<Shared>) {
         n.set_packs(ModelRc::default());
         SEARCH.with(|s| s.borrow_mut().clear());
         PACK_SEARCH.with(|s| s.borrow_mut().clear());
+        NETHER_KEY.with(|s| s.borrow_mut().clear());
     });
     let (weak, s) = (ui.as_weak(), sh.clone());
     n.on_load_packs(move |q| if let Some(ui) = weak.upgrade() { load_packs(&ui, &s, &q) });
     let (weak, s) = (ui.as_weak(), sh.clone());
-    n.on_create_pack(move |id, title, nether, play| weak.upgrade().is_some_and(|ui| create_pack(&ui, &s, &id, &title, nether, play)));
+    n.on_create_pack(move |id, title, play| weak.upgrade().is_some_and(|ui| create_pack(&ui, &s, &id, &title, play)));
     let (weak, s) = (ui.as_weak(), sh.clone());
-    n.on_create(move |name, ver, l, nether, fast, play| weak.upgrade().is_some_and(|ui| create(&ui, &s, &name, &ver, l, nether, fast, play)));
+    n.on_create(move |name, ver, l, fast, play| weak.upgrade().is_some_and(|ui| create(&ui, &s, &name, &ver, l, fast, play)));
 }
 
 /// The performance mods offered for a loader, as (Modrinth slug, name). Fabric gets the Nether Essentials pack (the
@@ -179,22 +156,49 @@ fn perf_set(ui: &AppWindow, id: Option<&str>, on: bool) {
     for (k, r) in rows.into_iter().enumerate() { mods.set_row_data(k, r); }
 }
 
-/// Popular (or searched) mods for this version + loader, icons streamed in. Picks survive a new search.
+/// The Nether client mod's row in the mods list (id = its Modrinth project).
+fn nether_row(on: bool) -> Row {
+    Row { id: clientmod::MODRINTH_ID.into(), name: "Nether Client".into(), sub: "HUD, zoom, cosmetics, friends and parties. Right Shift in game.".into(), meta: "PINNED".into(), on, ..Default::default() }
+}
+
+/// Pick or unpick the Nether client's row in `picked` (the list the instance downloads).
+fn pick_nether(n: &NewInst, on: bool) {
+    let mut picked: Vec<Row> = n.get_picked().iter().filter(|p| p.id != clientmod::MODRINTH_ID).collect();
+    if on { picked.insert(0, nether_row(true)); }
+    n.set_picked(ModelRc::new(VecModel::from(picked)));
+}
+
+/// Popular (or searched) mods for this version + loader, icons streamed in. Picks survive a new search. On loaders
+/// that run Fabric mods the Nether client is pinned first, picked the first time this version + loader shows, and
+/// dropped when Modrinth says it has no build here.
 fn load_mods(ui: &AppWindow, sh: &Arc<Shared>, ver: &str, loader: i32, query: &str) {
     let b = ui.global::<Backend>();
-    let ml = perf::modrinth_loader(loader_of(&b, ver, loader)).to_string();
+    let l = loader_of(&b, ver, loader);
+    let ml = perf::modrinth_loader(l).to_string();
     let key = format!("{ver}|{ml}|{}", query.trim());
     if SEARCH.with(|s| *s.borrow() == key) && ui.global::<NewInst>().get_mods().row_count() > 0 { return; }
     SEARCH.with(|s| *s.borrow_mut() = key.clone());
     let n = ui.global::<NewInst>();
+    let pin = clientmod::runs_mod(l);
+    let vl = format!("{ver}|{ml}");
+    if !pin { pick_nether(&n, false); }
+    else if NETHER_KEY.with(|k| *k.borrow() != vl) { NETHER_KEY.with(|k| *k.borrow_mut() = vl.clone()); pick_nether(&n, true); }
+    // the pinned row shows right away, before Modrinth answers
+    if pin && n.get_mods().row_count() == 0 {
+        let on = n.get_picked().iter().any(|p| p.id == clientmod::MODRINTH_ID);
+        n.set_mods(ModelRc::new(VecModel::from(vec![nether_row(on)])));
+    }
     n.set_mods_loading(true);
     // the performance mods are rows of this list too (id = slug, on = the toggle's state for it)
     let perf: Vec<(String, String)> = n.get_perf_mods().iter().map(|r| (r.id.to_string(), r.name.to_string())).collect();
     let (weak, sh, ver, q) = (ui.as_weak(), sh.clone(), ver.to_string(), query.trim().to_string());
     std::thread::spawn(move || {
         let c = client();
+        // Some(false) = Modrinth has no Nether client build for this version + loader (an error keeps the row)
+        let nether = if pin { clientmod::build_for(&c, &ver, &ml).ok() } else { Some(false) };
         let sort = if q.is_empty() { "downloads" } else { "relevance" };
-        let found = modrinth::search(&c, &q, "mod", &ver, Some(&ml), sort, None).unwrap_or_default();
+        let found: Vec<modrinth::Hit> = modrinth::search(&c, &q, "mod", &ver, Some(&ml), sort, None).unwrap_or_default()
+            .into_iter().filter(|h| h.id != clientmod::MODRINTH_ID).collect();
         let slugs: Vec<String> = perf.iter().map(|(s, _)| s.clone()).collect();
         let known = modrinth::hits(&c, &slugs).unwrap_or_default();
         let slug_of = |id: &str| known.iter().find(|(_, h)| h.id == id).map(|(s, _)| s.clone());
@@ -219,6 +223,7 @@ fn load_mods(ui: &AppWindow, sh: &Arc<Shared>, ver: &str, loader: i32, query: &s
         ui_do(&weak, move |ui| {
             if SEARCH.with(|s| *s.borrow() != k2) { return; }
             let n = ui.global::<NewInst>();
+            if nether == Some(false) { pick_nether(&n, false); }
             let picked: Vec<String> = n.get_picked().iter().map(|r| r.id.to_string()).collect();
             let perf = n.get_perf_mods();
             let mut rows: Vec<Row> = meta.iter().map(|(id, t, d, c, icon)| {
@@ -227,8 +232,9 @@ fn load_mods(ui: &AppWindow, sh: &Arc<Shared>, ver: &str, loader: i32, query: &s
                 Row { id: id.as_str().into(), name: t.as_str().into(), sub: d.as_str().into(), meta: c.as_str().into(), path: icon.as_str().into(),
                     on, has_icon: img.is_some(), icon: img.unwrap_or_default(), ..Default::default() }
             }).collect();
-            // what's on at the top
+            // what's on at the top, under the pinned Nether client
             rows.sort_by_key(|r| !r.on);
+            if nether != Some(false) { rows.insert(0, nether_row(picked.iter().any(|p| p == clientmod::MODRINTH_ID))); }
             n.set_mods_loading(false);
             n.set_mods(ModelRc::new(VecModel::from(rows)));
         });
@@ -254,12 +260,6 @@ fn pack_loader(loaders: &[String]) -> &'static str {
     ""
 }
 
-/// Why the Nether client can't run in a modpack on this version + loader ("" = it can, or we can't tell yet).
-fn pack_why(mc: &str, loader: &str) -> String {
-    if mc.is_empty() || loader.is_empty() || instances::nether_ok(mc, loader) { return String::new(); }
-    format!("The Nether client doesn't run in {loader} packs on {mc}. It runs in Fabric and Forge packs on 1.14 or newer.")
-}
-
 /// MODPACK step: Modrinth modpacks, most downloaded first (or a search), icons streamed in.
 fn load_packs(ui: &AppWindow, sh: &Arc<Shared>, query: &str) {
     let key = query.trim().to_string();
@@ -282,7 +282,7 @@ fn load_packs(ui: &AppWindow, sh: &Arc<Shared>, query: &str) {
             let rows: Vec<Row> = rows.iter().map(|(id, t, sub, dls, mc, l, icon)| {
                 let img = cached_icon(icon);
                 Row { id: id.as_str().into(), name: t.as_str().into(), sub: sub.as_str().into(), meta: dls.as_str().into(), mc: mc.as_str().into(),
-                    ver: l.as_str().into(), path: pack_why(mc, l).into(), has_icon: img.is_some(), icon: img.unwrap_or_default(), ..Default::default() }
+                    ver: l.as_str().into(), has_icon: img.is_some(), icon: img.unwrap_or_default(), ..Default::default() }
             }).collect();
             let n = ui.global::<NewInst>();
             n.set_packs_loading(false);
@@ -302,9 +302,9 @@ fn load_packs(ui: &AppWindow, sh: &Arc<Shared>, query: &str) {
     });
 }
 
-/// Install a Modrinth modpack (its newest version) as a new instance, with the Nether client on or off, then play
-/// it when asked. The download runs in the background with a progress row; the instance appears when it is done.
-fn create_pack(ui: &AppWindow, sh: &Arc<Shared>, id: &str, title: &str, nether: bool, play: bool) -> bool {
+/// Install a Modrinth modpack (its newest version) as a new instance, exactly as it ships, then play it when asked.
+/// The download runs in the background with a progress row; the instance appears when it is done.
+fn create_pack(ui: &AppWindow, sh: &Arc<Shared>, id: &str, title: &str, play: bool) -> bool {
     if id.is_empty() { return false; }
     let key = format!("pack:{id}");
     let (weak, sh, id, title) = (ui.as_weak(), sh.clone(), id.to_string(), title.to_string());
@@ -317,7 +317,8 @@ fn create_pack(ui: &AppWindow, sh: &Arc<Shared>, id: &str, title: &str, nether: 
             crate::job_end(ui, &key);
             match res {
                 Ok(mut data) => {
-                    data.nether = Some(nether);
+                    // nothing to add at launch: a pack that ships the Nether client mod has it already
+                    data.nether = Some(false);
                     let name = data.name.clone();
                     let b = ui.global::<Backend>();
                     if let Some(v) = b.get_instances().as_any().downcast_ref::<VecModel<crate::Inst>>() {
@@ -350,17 +351,16 @@ fn toggle(ui: &AppWindow, id: &str) {
     n.set_picked(ModelRc::new(VecModel::from(picked)));
 }
 
-/// Make the instance, then download its mods and packs in the background (and play when asked).
-#[allow(clippy::too_many_arguments)]
-fn create(ui: &AppWindow, sh: &Arc<Shared>, name: &str, ver: &str, loader: i32, nether: bool, perf_mode: i32, play: bool) -> bool {
+/// Make the instance, then download its mods in the background (and play when asked).
+fn create(ui: &AppWindow, sh: &Arc<Shared>, name: &str, ver: &str, loader: i32, perf_mode: i32, play: bool) -> bool {
     let b = ui.global::<Backend>();
     let (name, ver) = (name.trim().to_string(), ver.to_string());
     let l = loader_of(&b, &ver, loader);
-    b.set_create_nether(nether);
+    // the Nether client comes as a picked mod here, never added at launch
+    b.set_create_nether(false);
     if !b.invoke_create_instance(name.as_str().into(), ver.as_str().into(), create_code(l), b.get_new_ram(), "".into(), "".into()) { return false; }
     crate::client::setup_instance(&sh.paths, &name, None);
     let mods: Vec<(String, String)> = if l == Loader::Vanilla { vec![] } else { ui.global::<NewInst>().get_picked().iter().map(|r| (r.id.to_string(), r.name.to_string())).collect() };
-    let rps: Vec<(String, String)> = ui.global::<Wizard>().get_rps().iter().filter(|r| r.on).map(|r| (r.id.to_string(), r.name.to_string())).collect();
     // the performance mods to add: all of them (quick setup), the ticked boxes (manual), or none
     let boosts: Vec<String> = match perf_mode {
         1 => perf_list(sh, l).into_iter().map(|(id, _)| id).collect(),
@@ -369,7 +369,7 @@ fn create(ui: &AppWindow, sh: &Arc<Shared>, name: &str, ver: &str, loader: i32, 
     };
     // Vanilla and Legacy Fabric (1.8.9 / 1.12.2) have no performance mods to add
     let (wanted, fast) = (!boosts.is_empty(), !boosts.is_empty() && !perf::catalog(l).is_empty());
-    if !fast && mods.is_empty() && rps.is_empty() {
+    if !fast && mods.is_empty() {
         if wanted && l != Loader::Vanilla { show_toast(ui, sh, &format!("No performance mods are made for {ver}")); }
         if play { b.invoke_play(name.into()); }
         return true;
@@ -408,11 +408,6 @@ fn create(ui: &AppWindow, sh: &Arc<Shared>, name: &str, ver: &str, loader: i32, 
             prog(&format!("Installing {title}"), i as f32 / mods.len().max(1) as f32);
             if modrinth::install(&c, id, None, &ver, Some(ml), &mods_dir, &|_, _, _| {}).is_err() { skipped.push(title.clone()); }
         }
-        let rp_dir = instances::content_dir(&sh.paths, &name, 1);
-        for (i, (id, title)) in rps.iter().enumerate() {
-            prog(&format!("Installing {title}"), i as f32 / rps.len().max(1) as f32);
-            if modrinth::install(&c, id, None, &ver, None, &rp_dir, &|_, _, _| {}).is_err() { skipped.push(title.clone()); }
-        }
         ui_do(&weak, move |ui| {
             crate::job_end(ui, &key);
             let mut msg = format!("{name} is ready");
@@ -423,15 +418,4 @@ fn create(ui: &AppWindow, sh: &Arc<Shared>, name: &str, ver: &str, loader: i32, 
         });
     });
     true
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn or_list_reads_well() {
-        use super::or_list;
-        assert_eq!(or_list(&["Vanilla"]), "Vanilla");
-        assert_eq!(or_list(&["Vanilla", "Fabric"]), "Vanilla or Fabric");
-        assert_eq!(or_list(&["Vanilla", "Fabric", "Forge"]), "Vanilla, Fabric or Forge");
-    }
 }
