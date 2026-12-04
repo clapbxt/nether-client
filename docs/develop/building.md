@@ -13,17 +13,9 @@ the release key (see [Releases and signing](releasing.md)), and a few online fea
 | Visual Studio Build Tools 2022 | C++ workload + Windows SDK | linking, resources |
 | JDK | 17 or newer | only to build the in-game client yourself (its own repo) |
 
-The in-game client lives in its own repo, [clapbxt/nether-agent](https://github.com/clapbxt/nether-agent), which has its own build instructions. The
-launcher bundles one client build as the offline fallback (`crates/core/build.rs` picks it):
-
-1. `NETHER_CLIENT_BUILD=<folder>`, if set (a folder with `nether-agent.jar`, `nether-agent-boot.jar`, `client.json`).
-2. Release builds: the client release pinned in `client.lock`, downloaded once into `target\client\` and checked
-   against its sha256.
-3. The client repo checked out and built next to this one: `..\nether_agent\build` or `..\nether-agent\build`.
-4. Debug builds: the pinned release, as in 2.
-
-With none of these, a debug build bundles no client (the launcher still downloads one at runtime), and a Windows
-release build stops with an error.
+The in-game client lives in its own repo, [clapbxt/nether-agent](https://github.com/clapbxt/nether-agent), which has its own build instructions. It is a
+Fabric mod published on Modrinth; the launcher bundles none and installs it like any other mod
+(`crates/core/src/clientmod.rs`).
 
 ## Build order
 
@@ -62,8 +54,7 @@ cargo test -p nether-common -p nether-net -p nether-auth -p nether-game -p nethe
 cargo clippy --workspace --release
 ```
 
-To try a client change, build the client repo next to this one and rebuild the launcher, or point a dev build at it
-with `NETHER_AGENT`. Content tests need the private backend's content (`backend/content`) in the repository folder;
+To try a client change, build the client repo and drop its jar into an instance's `mods` folder. Content tests need the private backend's content (`backend/content`) in the repository folder;
 without it they are left out of the build.
 
 The same checks run on every push and pull request in GitHub Actions (`.github/workflows/ci.yml`): the launcher

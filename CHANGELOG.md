@@ -10,18 +10,28 @@ This is the launcher's changelog. The in-game client has its own, in
 ## Unreleased
 
 ### Launcher
+- **The Nether client is a mod now, nothing else.** The launcher no longer bundles or injects the in-game client.
+  It is the Nether Client Fabric mod from Modrinth, installed like any mod; a profile without it is plain Minecraft.
+  Fabric profiles that ran the old built-in client get the mod once on their next launch. Vanilla, Forge and NeoForge
+  profiles that ran it are plain Minecraft now (the mod is Fabric-only; 1.8.9 runs it on Legacy Fabric).
+- **New instance: Vanilla, Modded, Modpack, Horizon.** Vanilla picks a version. Modded picks a version, a loader
+  (Fabric, Forge or NeoForge) and your mods, with the Nether client pinned at the top of the list and the performance
+  mods. Modpack installs a Modrinth pack exactly as it ships. The instance list's tabs are All, Vanilla, Modded and
+  Horizon, and an instance page no longer has a "Nether client" switch.
+- **Terms of Service and Privacy Policy:** the setup and the launcher's first start ask you to accept them
+  (nether.clapbxt.com/terms); Settings → Storage & about links them. The Privacy section is gone; its capes and
+  Discord switches moved to Settings → Launcher, which now also holds Updates and Beta updates.
 - **Home: Jump back in.** The three instances you played most recently (besides the one LAUNCH is set to) sit at the bottom of the banner; click one to make it the launch target, or its play square to start it straight away.
 - **Theme styles, not only colours:** four new themes change how the launcher is built. **Liquid Glass** and **Frost** (dark and light glass: see-through panels over a blurred wallpaper, a bright rim on top, capsule pills, rounder corners), **Blocky** (square everything, pixel-font buttons with a deep Minecraft bevel over deepslate tiles) and **Neon** (near-black with a glowing magenta horizon grid, glowing buttons, switches and pills). Custom theme files can use them too with `"style": "glass" | "blocky" | "neon"` and, for glass, their own `"wallpaper"` image.
 - Clearer names and one writing style: the side rail reads Home, Instances, Modpacks, Wardrobe (the Modpacks page was titled Install packs); the status bar counts instances, not profiles; Settings' section list, tabs and switches (Skins / Capes, Installed / Browse, Friends / Requests…) use normal capitalisation like the in-game menu.
 - **Themes:** Seven built-in themes (Nether Dark, Nether Light, Midnight, OLED, Crimson, Warped, Paper), any accent colour (type a hex code next to the swatches), and Corners (Sharp, Default, Round) in Settings → Personalization. Your own themes are JSON files in the themes folder (Settings → Theme → Themes folder explains the format). The in-game menus, title screen and pause screen follow the launcher's theme, and a theme picked in game comes back to the launcher when the game closes.
 - The launcher no longer uses about a fifth of a CPU core while it sits idle on Home: the player preview spins one turn after you move or hover it, and animated capes and cosmetics hold still on Home until then (they keep moving in the Wardrobe).
-- New in-game client releases now arrive while the launcher is open (checked every 20 minutes, and by Check now even with a launcher update pending); no restart needed.
 - Starting a different launcher exe (a new build) while another one is running, for example the installed copy
   hidden in the tray, now asks to close the running one and opens the new one. Before, it silently brought the old
   window back, so a fresh build looked like the old version.
 - The close button hides the launcher to the tray by default.
 - The Instances page and the new-instance walkthrough now look like the in-game menu: one framed panel with a
-  small title, filter pills (All, Nether, Modded, Vanilla, with counts), instances as cards (wallpaper, icon,
+  small title, filter pills (All, Vanilla, Modded, Horizon, with counts), instances as cards (wallpaper, icon,
   version and loader, a settings square and a wide Play / Running bar), group sections, and a hint footer. Horizon
   opens as a sheet. The walkthrough has the in-game header, step pills, quieter cards and on / off pills for mods.
 - Importing a modpack file or instance folder (picked or dropped on the window) first shows what it is: its

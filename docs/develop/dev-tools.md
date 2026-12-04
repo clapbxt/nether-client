@@ -46,9 +46,8 @@ cargo run -p nether-core --release --features dev --example launch -- 1.21.11 Pl
 | Variable / property | Effect |
 |---|---|
 | `NETHER_INSTANCE=<name>` | use an existing instance folder |
-| `NETHER_AGENT=<jar>` | use another agent jar |
-| `NETHER_NO_AGENT=1` | launch without the agent |
-| `NETHER_SNAPSHOT=<png>` | the agent writes a frame to this file (`<png>.req` requests more) |
+| `NC_TEST_MOD=1` | add the Nether client mod first (Fabric loaders) |
+| `NETHER_SNAPSHOT=<png>` | the client mod writes a frame to this file (`<png>.req` requests more) |
 | `NC_TEST_SIZE=<w>x<h>` | window size |
 | `-Dnether.world=<save>` | join a singleplayer world |
 | `-Dnether.cmd=a;b` | run commands as the integrated server (`+` = space) |
