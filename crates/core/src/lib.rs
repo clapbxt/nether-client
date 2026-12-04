@@ -8,7 +8,6 @@
 //! - `nether-auth`: auth
 //! - `nether-game`: mojang, versions, java, fabric, forge, optifine, gamesettings, rpacks
 //! - `nether-social`: p2p, party, party_net, cosmetics, preview, skins
-pub mod agent;
 pub mod art;
 pub mod clientmod;
 pub mod backend;

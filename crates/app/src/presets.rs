@@ -39,7 +39,7 @@ const CORE: [&str; 4] = ["fabric-api", "sodium", "lithium", "modmenu"];
 /// Home's first-run buttons: (id, title, sub, family, way, patch).
 const PRESETS: [(&str, &str, &str, &str, i32, &str); 2] = [
     ("modern", "Nether 1.21.11", "Fabric · Sodium, Lithium and performance mods", "1.21", 1, "1.21.11"),
-    ("pvp189", "Nether 1.8.9", "Classic PvP · Nether HUD, keystrokes and CPS", "1.8", 0, "1.8.9"),
+    ("pvp189", "Nether 1.8.9", "Classic PvP · Legacy Fabric, Nether HUD, keystrokes and CPS", "1.8", 1, "1.8.9"),
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -133,7 +133,8 @@ pub fn refresh(ui: &AppWindow, sh: &Arc<Shared>) {
     let cards: Vec<Card> = FAMS.iter().filter_map(|f| {
         let vers = patches(f.fam, &rel);
         if vers.is_empty() { return None; }
-        let fvers: Vec<String> = if matches!(f.fam, "1.8" | "1.12") { vec![] } else { vers.iter().filter(|v| fab.contains(*v)).cloned().collect() };
+        // 1.8.9 and 1.12.2 run Fabric mods on Legacy Fabric (the Nether client has a build for 1.8.9)
+        let fvers: Vec<String> = match f.fam { "1.8" => vers.clone(), "1.12" => vec![], _ => vers.iter().filter(|v| fab.contains(*v)).cloned().collect() };
         let pano = crate::artui::card_art(ui, sh, &vers[0], refresh);
         Some(Card {
             fam: f.fam.into(), name: f.name.into(), tag: f.tag.into(),
@@ -347,7 +348,8 @@ fn play(ui: &AppWindow, sh: &Arc<Shared>) {
     let client_pack = (ver == "1.8.9").then(|| netherpack::find(&sh.paths, "pvp")).flatten();
     crate::client::setup_instance(&sh.paths, &name, client_pack.as_ref().and_then(|c| c.client.as_ref()));
     refresh(ui, sh);
-    if way != 1 { b.invoke_play(name.into()); return; }
+    // Legacy Fabric has no performance pack: the first launch only adds the Nether client mod
+    if way != 1 || nether_core::launch::pre_fabric(&ver) { b.invoke_play(name.into()); return; }
     let (weak, sh) = (ui.as_weak(), sh.clone());
     std::thread::spawn(move || {
         let c = client();

@@ -175,11 +175,10 @@ component InstCard inherits Rectangle {
         Rectangle { x: 12px; y: 70px; width: 44px; height: 44px; border-radius: Theme.r1; background: #000000b0; clip: true;
             if !root.hz: Image { x: 6px; y: 6px; width: 32px; height: 32px; source: root.inst.icon-img; image-rendering: pixelated; }
             if root.hz: Text { text: "H"; color: white; font-family: Theme.pix; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; } }
-        // name, then version · loader (accent dot = the Nether client runs in it) and when it was last played
+        // name, then version · loader and when it was last played
         Text { x: 12px; y: 122px; width: parent.width - 24px; height: 20px; vertical-alignment: center; overflow: elide;
             text: root.hz ? "Horizon" : root.inst.title; color: Theme.tx; font-family: Theme.ui; font-size: 15px * Theme.ts; font-weight: 600; }
-        Rectangle { x: 12px; y: 150px; width: 6px; height: 6px; border-radius: 3px; background: !root.hz && root.inst.nether ? Theme.red2 : Theme.ln2; }
-        st := Text { x: 24px; y: 144px; height: 18px; vertical-alignment: center; text: root.hz ? "26.3  ·  Rust" : root.inst.ver + "  ·  " + root.inst.loader;
+        st := Text { x: 12px; y: 144px; height: 18px; vertical-alignment: center; text: root.hz ? "26.3  ·  Rust" : root.inst.ver + "  ·  " + root.inst.loader;
             color: Theme.dim; font-family: Theme.ui; font-size: 12px * Theme.ts; }
         Text { x: st.x + st.preferred-width + 12px; y: 144px; width: parent.width - self.x - 12px; height: 18px; vertical-alignment: center; horizontal-alignment: right; overflow: elide;
             font-family: Theme.ui; font-size: 12px * Theme.ts;
@@ -342,8 +341,8 @@ export component InstancesScreen inherits Rectangle {
             // filter pills (in-game category pills: icon, label, count; the open one is the accent)
             HorizontalLayout {
                 x: 20px; y: 72px; height: 30px; spacing: 6px; alignment: start;
-                for f[i] in [{t: "All", d: Ico.layers}, {t: "Nether", d: Ico.flame}, {t: "Modded", d: Ico.cube}, {t: "Vanilla", d: Ico.block}]: Pill {
-                    text: f.t; icon: f.d; count: "\{Backend.inst-counts[i] + (i == 0 && Backend.hz-added ? 1 : 0)}"; on: Backend.inst-filter == i;
+                for f[i] in [{t: "All", d: Ico.layers}, {t: "Vanilla", d: Ico.block}, {t: "Modded", d: Ico.cube}, {t: "Horizon", d: Ico.flame}]: Pill {
+                    text: f.t; icon: f.d; count: "\{Backend.inst-counts[i] + ((i == 0 || i == 3) && Backend.hz-added ? 1 : 0)}"; on: Backend.inst-filter == i;
                     clicked => { Backend.inst-filter = i; Backend.refilter(); }
                 }
             }
@@ -491,28 +490,20 @@ export component InstancesScreen inherits Rectangle {
                 if Backend.boost-foot != "": Text { x: 56px; y: 448px + bh + 14px; width: 880px; text: Backend.boost-foot; color: Theme.mut; font-family: Theme.ui; font-size: 12px * Theme.ts; wrap: word-wrap; }
                 if Backend.boost-more: LinkBtn { x: 56px; y: 448px + bh + (Backend.boost-foot != "" ? 40px : 6px); text: "TURN ON ALL AVAILABLE"; clicked => { Backend.boosts-all-on(); } }
 
-                SectionHead { x: 56px; y: g0; width: 880px; title: "GAME & CLIENT SETTINGS"; }
-                // Nether client on / off (Play: Nether vs Vanilla)
-                property <bool> n-ok: Backend.nether-ok(Backend.instances[root.sel].ver, Backend.instances[root.sel].loader);
-                SetRow { x: 56px; y: g0 + 24px; width: 880px; title: "Nether client";
-                    sub: !n-ok ? "Not on \{Backend.instances[root.sel].loader} \{Backend.instances[root.sel].ver}: it runs on Vanilla, Fabric and Forge 1.14+, and on 1.8.9 and 1.12.2."
-                        : (Backend.instances[root.sel].nether ? "On: HUD, client features and cosmetics in game (Right Shift). Off makes this plain Minecraft." + later
-                        : "Off: plain Minecraft. Turn it on for the HUD, client features and cosmetics; mods and worlds stay as they are." + later);
-                    if n-ok: Toggle { x: parent.width - 42px; y: 21px; on: Backend.instances[root.sel].nether; toggled(v) => { Backend.set-inst-nether(root.sel, v); Backend.load-boosts(); } }
-                }
-                SetRow { x: 56px; y: g0 + 88px; width: 880px; title: "Share game settings";
+                SectionHead { x: 56px; y: g0; width: 880px; title: "GAME SETTINGS"; }
+                SetRow { x: 56px; y: g0 + 24px; width: 880px; title: "Share game settings";
                     sub: !Backend.sync-on ? "Sharing is turned off in Settings: this instance keeps its own settings and client modules." : (Backend.instances[root.sel].shared ? "Keybinds, video, audio and client modules follow you between instances." : "This instance keeps its own game settings and client modules.");
                     LinkBtn { x: parent.width - 200px; y: 18px; text: "SETTINGS"; clicked => { root.go-settings(); } }
                     Toggle { x: parent.width - 42px; y: 21px; on: Backend.instances[root.sel].shared; toggled(v) => { Backend.set-inst-shared(root.sel, v); } }
                 }
 
                 // appearance: icon + wallpaper
-                SectionHead { x: 56px; y: g0 + 188px; width: 880px; title: "APPEARANCE"; }
-                Eyebrow { x: 56px; y: g0 + 224px; text: "ICON"; }
-                IconPicker { x: 56px; y: g0 + 248px; width: 880px; cols: 25; tile: 31px; items: Backend.icon-choices; current: Backend.instances[root.sel].icon;
+                SectionHead { x: 56px; y: g0 + 124px; width: 880px; title: "APPEARANCE"; }
+                Eyebrow { x: 56px; y: g0 + 160px; text: "ICON"; }
+                IconPicker { x: 56px; y: g0 + 184px; width: 880px; cols: 25; tile: 31px; items: Backend.icon-choices; current: Backend.instances[root.sel].icon;
                     picked(k) => { Backend.set-inst-art(root.sel, k, Backend.instances[root.sel].cover); } }
-                Eyebrow { x: 56px; y: g0 + 376px; text: "WALLPAPER"; }
-                ocp := CoverPicker { x: 56px; y: g0 + 400px; width: 880px; cols: 13; tile: 60px; items: Backend.cover-choices; current: Backend.instances[root.sel].cover;
+                Eyebrow { x: 56px; y: g0 + 312px; text: "WALLPAPER"; }
+                ocp := CoverPicker { x: 56px; y: g0 + 336px; width: 880px; cols: 13; tile: 60px; items: Backend.cover-choices; current: Backend.instances[root.sel].cover;
                     init => { Backend.load-covers(); }
                     own: Backend.instances[root.sel].cover == "" ? Backend.instances[root.sel].cover-img : Backend.cover-choices[0].img; own-label: Backend.instances[root.sel].ver;
                     picked(k) => { Backend.set-inst-art(root.sel, Backend.instances[root.sel].icon, k); } }

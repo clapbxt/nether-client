@@ -172,8 +172,8 @@ pub(crate) fn refilter(ui: &AppWindow) {
     let b = ui.global::<Backend>();
     let (q, sort, filter) = (b.get_inst_query().trim().to_lowercase(), b.get_inst_sort(), b.get_inst_filter());
     let all: Vec<Inst> = b.get_instances().iter().collect();
-    // filter pills: 0 all, 1 Nether client on, 2 modded (any loader), 3 vanilla
-    let pill = |i: &Inst, f: i32| match f { 1 => i.nether, 2 => i.loader != "Vanilla", 3 => i.loader == "Vanilla", _ => true };
+    // filter pills: 0 all, 1 vanilla, 2 modded (any loader, modpacks too), 3 Horizon (its own row, no instances)
+    let pill = |i: &Inst, f: i32| match f { 1 => i.loader == "Vanilla", 2 => i.loader != "Vanilla", 3 => false, _ => true };
     b.set_inst_counts(ModelRc::new(VecModel::from((0..4).map(|f| all.iter().filter(|i| pill(i, f)).count() as i32).collect::<Vec<_>>())));
     let mut v: Vec<usize> = (0..all.len())
         .filter(|n| pill(&all[*n], filter))
@@ -204,7 +204,8 @@ pub(crate) fn refilter(ui: &AppWindow) {
     // the grid: ungrouped first (Horizon leads it on All), then each group; the "New instance" tile closes the list
     let plain = q.is_empty() && filter == 0;
     let mut secs: Vec<InstSec> = vec![];
-    let mut first: Vec<i32> = if plain && b.get_hz_added() { vec![-3] } else { vec![] };
+    let hz_row = b.get_hz_added() && (filter == 3 || (filter == 0 && q.is_empty()));
+    let mut first: Vec<i32> = if hz_row { vec![-3] } else { vec![] };
     first.extend(v.iter().filter(|n| all[**n].group.is_empty()).map(|n| *n as i32));
     if !first.is_empty() || names.is_empty() { secs.push(InstSec { head: "".into(), n: first.len() as i32, folded: false, items: ModelRc::new(VecModel::from(first)) }); }
     for g in &names {
@@ -517,8 +518,8 @@ fn launch_opts(sh: &Shared, name: &str, version: &str, ram_gb: i32, loader_label
     LaunchOpts {
         loader: Loader::from_label(loader_label), version: version.into(), game_dir: sh.paths.instance(name), session, ram_mb: (ram_gb.max(1) * 1024) as u32,
         java_major: (java > 0).then_some(java), client_config: client::instance_file(sh, name, shared), groups: None,
-        // only Nether profiles run the Nether client (Play: Nether vs Vanilla)
-        client: if saved.name.is_empty() { instances::nether_ok(version, loader_label) } else { saved.nether_on() },
+        // a profile that ran the injected client before 0.5 gets the client mod once (then `nether` is cleared)
+        client: !saved.name.is_empty() && saved.nether_on(),
         // Nether + OptiFine (1.8.9 / 1.12.2): the launch downloads and sets it up the first time
         optifine: optifine_ok(version, loader_label) && !saved.optifine.is_empty(),
         extra_jvm: {
@@ -706,7 +707,8 @@ fn start_launch(weak: slint::Weak<AppWindow>, sh: Arc<Shared>, name: String, ver
                     let b = ui.global::<Backend>();
                     b.set_running_count(b.get_running_count() + 1);
                     match prefs::load(&sh3.paths).on_launch { 1 => ui.window().set_minimized(true), 2 => prefs::hide_to_tray(ui, &sh3.paths), _ => {} }
-                    edit_inst(ui, &sh3, &n3, |i| { i.running = true; i.starting = false; i.last_ts = now() as i32; i.last = "Just now".into(); i.crashed = false; });
+                    // nether = false: the profile has been moved onto the client mod (launch_opts), never again
+                    edit_inst(ui, &sh3, &n3, |i| { i.running = true; i.starting = false; i.last_ts = now() as i32; i.last = "Just now".into(); i.crashed = false; i.nether = false; });
                     running_label(ui);
                     show_toast(ui, &sh3, &text);
                 });
@@ -1269,9 +1271,6 @@ fn main() -> Result<(), slint::PlatformError> {
         // look for a newer release right away: an installed copy on an old version is gated until it updates
         let (w, sh) = (ui.as_weak(), shared.clone());
         slint::Timer::single_shot(std::time::Duration::from_millis(200),move || if let Some(ui) = w.upgrade() { settings::check_updates(&ui, &sh, false) });
-        // the in-game client updates itself while the launcher stays open: look again every 20 minutes
-        let sh = shared.clone();
-        Box::leak(Box::new(slint::Timer::default())).start(slint::TimerMode::Repeated, std::time::Duration::from_secs(20 * 60), move || settings::update_client(&sh));
     }
     wardrobe::init(&ui, shared.clone());
     community::init(&ui, shared.clone());
@@ -1301,22 +1300,12 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let (weak, sh) = (ui.as_weak(), shared.clone());
-        backend.on_set_inst_nether(move |idx, on| {
-            let Some(ui) = weak.upgrade() else { return };
-            let Some(i) = ui.global::<Backend>().get_instances().row_data(idx.max(0) as usize) else { return };
-            if !instances::nether_ok(&i.ver, &i.loader) { return; }
-            edit_inst(&ui, &sh, &i.name, |i| i.nether = on);
-            refilter(&ui);
-            show_toast(&ui, &sh, &if on { format!("{} now runs the Nether client", i.name) } else { format!("{} is now plain Minecraft", i.name) });
-        });
-        let (weak, sh) = (ui.as_weak(), shared.clone());
         backend.on_set_inst_optifine(move |idx, on| {
             let Some(ui) = weak.upgrade() else { return };
             let Some(i) = ui.global::<Backend>().get_instances().row_data(idx.max(0) as usize) else { return };
             if !optifine_ok(&i.ver, &i.loader) { return; }
             edit_inst(&ui, &sh, &i.name, |i| i.optifine = if on { "on".into() } else { "".into() });
         });
-        backend.on_nether_ok(|v, l| instances::nether_ok(&v, &l));
         let (weak, sh) = (ui.as_weak(), shared.clone());
         backend.on_load_boosts(move || if let Some(ui) = weak.upgrade() { perfui::load(&ui, &sh) });
         let (weak, sh) = (ui.as_weak(), shared.clone());
@@ -1400,8 +1389,8 @@ fn main() -> Result<(), slint::PlatformError> {
             let label = match loader { 1 => Loader::Fabric, 2 => Loader::Forge, 3 => Loader::NeoForge, 4 => Loader::Quilt, 5 => Loader::LegacyFabric, _ => Loader::Vanilla }.label();
             let mut i = inst(&name, &ver, label, 0, 0, ram.clamp(1, 16), "Global", "Never", false);
             i.secs = 0;
-            // a Nether profile only where the Nether client runs (the wizard offers nothing else)
-            i.nether = ui.global::<Backend>().get_create_nether() && instances::nether_ok(&ver, label);
+            // create-nether: the first launch adds the Nether client mod (launch_opts), where a mod loader runs it
+            i.nether = ui.global::<Backend>().get_create_nether() && nether_core::clientmod::runs_mod(Loader::from_label(label)) && instances::nether_ok(&ver, label);
                         if loader == 6 && nether_core::optifine::supported(&ver) { i.optifine = "on".into(); }
             i.icon = icon;
             i.cover = cover;
@@ -1740,8 +1729,8 @@ java.lang.OutOfMemoryError: Java heap space
             let rows = ui.global::<Backend>().get_import_rows();
             for i in 0..rows.row_count().min(2) { if let Some(mut r) = rows.row_data(i) { r.on = true; rows.set_row_data(i, r); } }
         }
-        // NC_SNAP_FLOW=n: open the new-instance walkthrough on a screen (0 quick or manual, 1 quick, 2-6 manual steps)
-        //   NC_SNAP_FLOW_LOADER=n: manual loader (0 Vanilla, 1 Fabric, 2 Forge, 3 NeoForge), NC_SNAP_FLOW_VER=n: version index (newest = 0)
+        // NC_SNAP_FLOW=n: open the new-instance walkthrough on a screen (0 the four ways, 1 Vanilla, 2-4 Modded steps,
+        //   5 Modpack, 6 Horizon); NC_SNAP_FLOW_LOADER=n: Modded loader (1 Fabric, 2 Forge, 3 NeoForge), NC_SNAP_FLOW_VER=n: version index (newest = 0)
         if let Some(n) = std::env::var("NC_SNAP_FLOW").ok().and_then(|n| n.parse::<i32>().ok()) {
             let f = ui.global::<NewInst>();
             f.set_snap(n);
