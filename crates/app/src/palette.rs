@@ -47,14 +47,13 @@ thread_local! {
 }
 
 /// Settings sections, in page order (settings.slint `tops`).
-const SECTIONS: [(&str, &str, &str); 7] = [
+const SECTIONS: [(&str, &str, &str); 6] = [
     ("Shared game settings", "Keybinds, video and audio that follow you between instances", "options keybinds fov video audio sync"),
     ("Accounts", "Microsoft accounts on this PC", "sign in microsoft switch account remove"),
     ("Java", "Runtimes per Java version, custom java.exe", "runtime jre jdk javaw"),
-    ("Launcher", "GPU, start with Windows, tray, reduced motion", "tray startup minimize close gpu hardware acceleration motion"),
+    ("Launcher", "Updates, beta, GPU, start with Windows, tray, capes, Discord", "updates beta version tray startup minimize close gpu hardware acceleration motion capes cosmetics discord"),
     ("Personalization", "Accent colour, text size, your icons and wallpapers", "theme colour color accent text size font icons wallpapers"),
-    ("Storage & about", "Folders, download cache, updates, support", "folders cache disk updates version support logs"),
-    ("Privacy", "What the launcher and client connect to; capes and cosmetics in game", "network telemetry capes cosmetics endpoints data servers"),
+    ("Storage & about", "Folders, download cache, support, terms and privacy", "folders cache disk version support logs terms privacy policy tos telemetry"),
 ];
 
 fn statics(ui: &AppWindow) -> Vec<Item> {
@@ -210,7 +209,7 @@ pub fn run(ui: &AppWindow, sh: &Arc<Shared>, row: i32) {
         Act::Crash(n) => { b.set_log_kind(2); open_inst(ui, &n, 5); }
         Act::New => { b.set_create_open(true); ui.set_open_idx(-1); ui.set_tab(1); }
         Act::Import => b.invoke_import_instance(),
-        Act::Updates => { b.invoke_check_updates(); b.set_settings_goto(5); ui.set_open_idx(-1); ui.set_tab(6); }
+        Act::Updates => { b.invoke_check_updates(); b.set_settings_goto(3); ui.set_open_idx(-1); ui.set_tab(6); }
         Act::Logs => b.invoke_open_logs(),
         Act::SysInfo => b.invoke_copy_sysinfo(),
         Act::SignIn => { b.set_acct_open(true); b.invoke_sign_in(); }
